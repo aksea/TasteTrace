@@ -4,6 +4,8 @@ cd "$(dirname "$0")"
 app="TasteTrace.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 swiftc -swift-version 6 -parse-as-library -O -module-name TasteTrace App/*.swift -o "$app/MacOS/TasteTrace"
+mkdir -p "$app/Resources/Models"
+rsync -a --delete App/Models/ "$app/Resources/Models/"
 cp App/Samples/*.jpg "$app/Resources/"
 # The standalone Command Line Tools can use the precompiled fallback.
 cp Design/AppIcon.icns "$app/Resources/"

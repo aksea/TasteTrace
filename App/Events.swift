@@ -4,6 +4,21 @@ enum MealEvent: Equatable {
     case candidate, ended
 }
 
+struct MealTrigger {
+    private var streak = 0
+    private var fired = false
+
+    mutating func breakContinuity() { streak = 0 }
+
+    mutating func consume(_ score: Double) -> MealEvent? {
+        guard !fired else { return nil }
+        streak = score >= 0.80 ? streak + 1 : 0
+        guard streak == 3 else { return nil }
+        fired = true
+        return .candidate
+    }
+}
+
 protocol EventSource {
     mutating func nextEvent() -> MealEvent?
 }
@@ -28,13 +43,12 @@ struct ReplaySource: EventSource {
 
     mutating func nextEvent() -> MealEvent? {
         defer { rows = [] }
-        var streak = 0
+        var trigger = MealTrigger()
         var previous: Int?
         for row in rows {
-            if let previous, row.sampleEnd - previous != 256 { streak = 0 }
+            if let previous, row.sampleEnd - previous != 256 { trigger.breakContinuity() }
             previous = row.sampleEnd
-            streak = row.value >= 0.8 ? streak + 1 : 0
-            if streak == 3 { return .candidate }
+            if let event = trigger.consume(row.value) { return event }
         }
         return nil
     }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DemoSetup {
     let sample: Sample
@@ -18,6 +19,8 @@ struct DemoPanel: View {
     @ViewState private var busy = false
     @ViewState private var active: Bool
     @ViewState private var message = ""
+    @ViewState private var importing = false
+    @ViewState private var recording: URL?
     @Environment(\.dismiss) private var dismiss
 
     init(model: JournalModel) {
@@ -37,8 +40,12 @@ struct DemoPanel: View {
             PanelHeading(title: "模拟拍摄")
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("回放离线进食分数，连续 3 次达到 0.80 时触发。选一张眼镜实拍图，再指定模拟判断结果。")
+                    Text("连续 3 次得分达到 0.80 时模拟拍摄。照片和判断结果由你指定，仅保存到演示日志。")
                         .font(.system(size: 14)).foregroundStyle(Palette.muted).lineSpacing(4)
+                    if !CoreMLMotion.available {
+                        Text("当前构建仅含示例分数，未打包戒指模型。")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
                     ScrollView(.horizontal) {
                         HStack(spacing: 10) {
                             ForEach(Sample.allCases) { item in
@@ -81,12 +88,29 @@ struct DemoPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(Palette.peach, in: RoundedRectangle(cornerRadius: 12))
                 }
-                Button {
-                    busy = true
-                    Task { await trigger() }
-                } label: {
-                    Label(active ? "再次触发同一餐" : "模拟触发", systemImage: "play.fill")
-                }.buttonStyle(FilledAction()).disabled(busy)
+                if recording != nil {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("正在本机分析戒指数据…").font(.footnote)
+                        Spacer()
+                        Button("取消") { recording = nil; busy = false }
+                    }
+                } else {
+                    if !active && CoreMLMotion.available {
+                        Button { importing = true } label: {
+                            Label("用戒指 CSV 识别", systemImage: "waveform")
+                        }.buttonStyle(FilledAction()).disabled(busy)
+                    }
+                    Button {
+                        var source = ReplaySource()
+                        guard let event = source.nextEvent() else { return }
+                        busy = true
+                        Task { await capture(event) }
+                    } label: {
+                        Label(active ? "再次触发同一餐" : "回放示例分数", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                    }.buttonStyle(.plain).foregroundStyle(Palette.spice).disabled(busy)
+                }
                 if active {
                     HStack {
                         Button("结束本餐") {
@@ -101,7 +125,21 @@ struct DemoPanel: View {
                     }.buttonStyle(.plain).font(.system(size: 15, weight: .medium)).frame(height: 36)
                 }
             }.padding(.horizontal, 20).padding(.bottom, 16)
-        }.interactiveDismissDisabled(busy)
+        }
+        .interactiveDismissDisabled(busy)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { result in
+            switch result {
+            case .success(let url):
+                busy = true
+                message = ""
+                recording = url
+            case .failure(let error): message = error.localizedDescription
+            }
+        }
+        .task(id: recording) {
+            guard let recording else { return }
+            await analyze(recording)
+        }
     }
 
     private func thumbnail(_ item: Sample) -> some View {
@@ -121,10 +159,27 @@ struct DemoPanel: View {
         }
     }
 
-    private func trigger() async {
+    private func analyze(_ url: URL) async {
+        do {
+            let report = try await RingRecording.analyze(url)
+            try Task.checkCancellation()
+            if let first = report.first, let event = first.event {
+                let seconds = Double(first.milliseconds - report.start) / 1000
+                let summary = String(format: "第 %.2f 秒触发，得分 %.3f。", seconds, first.score)
+                await capture(event, summary: summary)
+            } else {
+                message = String(format: "共 %d 个窗口，最高分 %.3f，未触发拍摄。", report.count, report.peak)
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            message = error.localizedDescription
+        }
+        recording = nil
+        busy = false
+    }
+
+    private func capture(_ event: MealEvent, summary: String = "") async {
         defer { busy = false; active = model.session.active }
-        var source = ReplaySource()
-        guard let event = source.nextEvent() else { message = "分数未达到触发条件。"; return }
         do {
             let result = try await model.session.handle(event, camera: DemoCamera(sample: sample, date: date),
                 verifier: ScriptedVerifier(first: first, second: second), stillEating: { continuing })
@@ -138,6 +193,7 @@ struct DemoPanel: View {
             case .duplicate: message = "同一餐已处理，本次未拍照，也未新增记录。"
             case .ended: message = "本餐已结束。"
             }
+            message = summary + message
         } catch { message = error.localizedDescription }
     }
 }
