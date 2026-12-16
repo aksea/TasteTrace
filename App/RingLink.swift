@@ -38,7 +38,7 @@ final class RingLink: NSObject, ObservableObject {
 
     @Published private(set) var phase = Phase.idle
     @Published private(set) var devices: [Device] = []
-    @Published private(set) var name: String?
+    @Published private(set) var displayName = "智能戒指"
     @Published private(set) var notice: String?
     @Published private(set) var stats = Stats()
     @Published private(set) var score: Double?
@@ -48,6 +48,7 @@ final class RingLink: NSObject, ObservableObject {
     private var central: CBCentralManager?
     private var found: [UUID: CBPeripheral] = [:]
     private var peer: CBPeripheral?
+    private var scannedName: String?
     private var rx: CBCharacteristic?
     private var tx: CBCharacteristic?
     private var startWritePending = false
@@ -60,10 +61,16 @@ final class RingLink: NSObject, ObservableObject {
     private var lastDisplay = ContinuousClock.now
     private var badPackets = 0
 
+    static func deviceLabel(connected: String?, advertised: String?) -> String {
+        if let value = connected?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+            return value
+        }
+        return advertised ?? "智能戒指"
+    }
+
     func scan() {
         guard phase == .idle else { return }
         notice = nil
-        name = nil
         stats = Stats()
         score = nil
         detected = false
@@ -97,7 +104,7 @@ final class RingLink: NSObject, ObservableObject {
         guard central.state == .poweredOn else { scan(); return }
         central.stopScan()
         notice = nil
-        name = device.name
+        scannedName = device.name
         peer = peripheral
         devices.removeAll()
         found.removeAll()
@@ -147,6 +154,8 @@ final class RingLink: NSObject, ObservableObject {
         }
         startWritePending = false
         peer = nil
+        scannedName = nil
+        displayName = Self.deviceLabel(connected: nil, advertised: nil)
         rx = nil
         tx = nil
         phase = .idle
@@ -272,6 +281,7 @@ extension RingLink: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard peripheral === peer, phase == .connecting else { return }
+        displayName = Self.deviceLabel(connected: peripheral.name, advertised: scannedName)
         phase = .services
         deadline(seconds: 10) { $0.fail("戒指服务发现或通知订阅超时。") }
         peripheral.discoverServices([CBUUID(string: RG101.service)])
@@ -292,6 +302,11 @@ extension RingLink: @preconcurrency CBCentralManagerDelegate {
 }
 
 extension RingLink: @preconcurrency CBPeripheralDelegate {
+    func peripheralDidUpdateName(_ peripheral: CBPeripheral) {
+        guard peripheral === peer, peripheral.state == .connected, phase != .connecting else { return }
+        displayName = Self.deviceLabel(connected: peripheral.name, advertised: scannedName)
+    }
+
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === peer, phase == .services else { return }
         guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == CBUUID(string: RG101.service) })
@@ -302,11 +317,11 @@ extension RingLink: @preconcurrency CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard peripheral === peer, phase == .channels else { return }
-        guard let verifiedName = name ?? RG101.ringName(peripheral.name) else {
+        guard scannedName != nil || RG101.ringName(peripheral.name) != nil else {
             fail("无法确认 RR_ 戒指名称，未发送采集指令。请唤醒戒指后重新扫描。")
             return
         }
-        name = verifiedName
+        displayName = Self.deviceLabel(connected: peripheral.name, advertised: scannedName)
         guard error == nil,
               let rx = service.characteristics?.first(where: { $0.uuid == CBUUID(string: RG101.rx) }),
               let tx = service.characteristics?.first(where: { $0.uuid == CBUUID(string: RG101.tx) }),

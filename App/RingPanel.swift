@@ -13,7 +13,7 @@ struct RingPanel: View {
                         Image(systemName: "wave.3.right.circle.fill")
                             .font(.system(size: 36)).foregroundStyle(Palette.spice)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(link.name ?? "RG101").font(.headline)
+                            Text(link.displayName).font(.headline)
                             Text(link.phase.rawValue).font(.subheadline).foregroundStyle(Palette.muted)
                         }
                         Spacer()

@@ -101,3 +101,11 @@ private struct ConstantScore: MotionScoring {
     #expect(predictions.compactMap(\.event) == [.candidate])
     #expect(predictions.first(where: { $0.event != nil })?.milliseconds == 513 * 50 + 1536 * 20)
 }
+
+@MainActor @Test func ringDeviceLabel() {
+    #expect(RingLink().displayName == "智能戒指")
+    #expect(RingLink.deviceLabel(connected: nil, advertised: nil) == "智能戒指")
+    #expect(RingLink.deviceLabel(connected: "  ", advertised: "RR_123") == "RR_123")
+    #expect(RingLink.deviceLabel(connected: "RR_1234", advertised: "RR_123") == "RR_1234")
+    #expect(RingLink.deviceLabel(connected: "我的戒指", advertised: "RR_123") == "我的戒指")
+}
