@@ -1,0 +1,41 @@
+import Foundation
+
+enum MealEvent: Equatable {
+    case candidate, ended
+}
+
+protocol EventSource {
+    mutating func nextEvent() -> MealEvent?
+}
+
+/// Replays the first 8 GRU scores of the held-out S001 recording, up to its first trigger.
+/// This runs immediately, without the sensor or a model. Timing never sets the photo date.
+struct ReplaySource: EventSource {
+    struct Score {
+        let sampleEnd: Int
+        let value: Double
+    }
+
+    private var rows: [Score]
+    init(rows: [Score] = [
+        Score(sampleEnd: 1024, value: 0.9897785), Score(sampleEnd: 1280, value: 0.9566778),
+        Score(sampleEnd: 1536, value: 0.7043117), Score(sampleEnd: 1792, value: 0.8574008),
+        Score(sampleEnd: 2048, value: 0.7710309), Score(sampleEnd: 2304, value: 0.9891762),
+        Score(sampleEnd: 2560, value: 0.9748302), Score(sampleEnd: 2816, value: 0.9907659)
+    ]) {
+        self.rows = rows
+    }
+
+    mutating func nextEvent() -> MealEvent? {
+        defer { rows = [] }
+        var streak = 0
+        var previous: Int?
+        for row in rows {
+            if let previous, row.sampleEnd - previous != 256 { streak = 0 }
+            previous = row.sampleEnd
+            streak = row.value >= 0.8 ? streak + 1 : 0
+            if streak == 3 { return .candidate }
+        }
+        return nil
+    }
+}

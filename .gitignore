@@ -1,0 +1,27 @@
+# Build outputs and Swift Package Manager
+.build/
+.swiftpm/
+DerivedData/
+build/
+*.app/
+*.xcarchive/
+*.xcresult/
+*.ipa
+*.dSYM/
+*.dSYM.zip
+
+# Local Xcode and Finder state
+xcuserdata/
+*.xcuserstate
+.DS_Store
+
+# Local secrets and Apple signing material
+.env
+.env.*
+*.p12
+*.p8
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
