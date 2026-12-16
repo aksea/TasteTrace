@@ -4,7 +4,7 @@
 
 TasteTrace 是一款用 SwiftUI 编写的本地餐食日志。打开应用就能按日期回看每餐的照片和时间。项目希望让用户吃饭时把手机留在口袋里，由智能戒指感知进食动作，眼镜拍照，手机筛选并保存一张清晰的照片。
 
-当前版本支持手动补记、示例回放和本机进食识别。装有 Core ML 模型的版本可以直接读取戒指 CSV，用 IMUDINO + GRU 识别进食候选。眼镜拍摄和食物判断仍用实拍样图与预设结果模拟。
+当前版本支持手动补记、示例回放和本机进食识别。装有 Core ML 模型的版本可以直接读取戒指 CSV，用小型 IMUDINO（teacher59）和 GRU 识别进食候选。眼镜拍摄和食物判断仍用实拍样图与预设结果模拟。
 
 [观看竖屏演示](Demo/TasteTrace-phone.mp4) · [观看横屏演示](Demo/TasteTrace-wide.mp4)
 
@@ -49,14 +49,16 @@ open TasteTrace.app
 
 ## 本机进食识别
 
-在装有完整 Xcode 和 Python 3.11 的 Apple 芯片 Mac 上，从项目根目录执行以下命令。脚本在 `.build` 下创建独立环境，下载并校验上游文件，将两个 FP32 模型编译到 `App/Models`。导出时会比较 PyTorch 与 Core ML 的输出。模型资源共约 325 MiB，应用运行时无需联网。
+当前版本使用 teacher59 的 patch-8 编码器和对应的 [GRU 分类头与归一化参数](Model/gru.pt)。编码器的 16 层中，中间 14 层共享注意力和前馈层权重，各自保留适配器。编码器和分类头编译为 FP32 Core ML 后合计约 6.90 MB。应用在本机完成推理，运行时无需联网。
+
+在装有完整 Xcode 和 Python 3.11 的 Apple 芯片 Mac 上，从项目根目录执行以下命令。默认读取相邻训练项目的 `../TasteTrace_Training/results/teacher59/encoder.pt`，也可以通过 `TASTETRACE_ENCODER` 指定同一文件的其他位置。此文件是去掉预训练头的推理权重，需单独取得。脚本会校验 SHA-256，直接传入完整的 `teacher_epoch_59.pt` 或旧版 `imudino.pt` 会校验失败。
 
 ```bash
 ./Model/prepare.sh
 ./test.sh
 ```
 
-已有 [IMUDINO 源码](https://github.com/Cambrian-yzt/IMUDINO-Release/tree/9b5fb632429d603e18dba80e7af5bf35ba71994b) 和 [imudino.pt](https://huggingface.co/Octopus1/IMUDINO/resolve/main/imudino.pt) 时，可改用 `IMUDINO_DIR=../IMUDINO-Release ./Model/prepare.sh`。Python 路径可以通过 `PYTHON` 指定。仓库提供项目全量训练的 [GRU 分类头与归一化参数](Model/gru.pt) 和[导出代码](Model/export.py)。第三方编码器、转换产物和原始录制均未随仓库分发。
+[导出脚本](Model/export.py) 在 `.build` 中使用独立 Python 环境，校验 PyTorch 和 Core ML 的输出，将模型编译到 `App/Models`。可用 `PYTHON` 指定创建环境的 Python 3.11 路径。[编码器实现](Model/encoder.py) 固定输入尺寸和采样频率，按层计算共享权重和适配器。测试通过合成信号对照原始训练代码的七个窗口得分。编码器权重、编译产物和原始录制均未随仓库分发。
 
 ### 回放一段戒指录制
 
@@ -73,16 +75,16 @@ timestamp_unix_ms,accel_x_ms2,accel_y_ms2,accel_z_ms2
 ### 传感器与拍摄接口
 
 - 戒指适配器可将解码后的 `RingSample` 按时间顺序送入 [RingDetector.ingest](App/RingDetector.swift)。每个会话在串行后台任务里持有一个 `RingDetector(model: try CoreMLMotion())`。遇到非递增时间戳或间隔超过 100 ms 就丢弃未完成片段、历史特征和连续高分计数。
-- 每 256 点计算一次 IMUDINO 特征，陀螺仪通道补零。最近 4 个 768 维向量按训练参数标准化并截断至 ±8，再送入 GRU。从第 20.48 秒左右起，每 5.12 秒输出一个得分。该值未经概率校准。
+- 每 256 点计算一次 IMUDINO 特征，陀螺仪通道补零。最近 4 个 256 维向量按训练参数标准化并截断至 ±8，再送入 GRU。从第 20.48 秒左右起，每 5.12 秒输出一个得分。该值未经概率校准。
 - 首次连续 3 次得分 ≥ 0.80 会发出 `.candidate`。接入眼镜时由 `MealCamera` 返回实际照片，由 `FoodVerifier` 提供清晰度与食物判断。当前 [CaptureSession](App/Capture.swift) 只写入演示日志。断线不自动开始下一餐，结束本餐后才为下一餐新建检测器。
 
-现有跨人折外回放中，默认规则命中了 77 段进食录制中的全部 77 段，也在 77 段其他活动中误触了 53 段。这些数字按整段录制统计，无法推算全天误触率。接入真实拍摄前仍需验证触发规则、餐次边界和视觉复核。
+在 14 人七折跨人回放中，teacher59 + GRU 第一组种子（small0）在前 5 分钟命中 75/77 段进食录制，在其他活动中误触 30/77 段。延长到整段录制时，分别为 77/77 和 53/77。折外评估使用各折单独训练的分类头，App 部署全量数据重训的 GRU。这些数字无法推算全天误触率。接入真实拍摄前仍需验证触发规则、餐次边界和视觉复核。
 
 ## 实现与边界
 
 | 模块 | 当前行为 |
 | --- | --- |
-| [进食事件](App/Events.swift) | 示例回放使用匿名录制 S001 的前 8 个 GRU 折外分数。示例与真实推理共用触发规则。 |
+| [进食事件](App/Events.swift) | 示例回放使用匿名录制 S001 的前 8 个 teacher59 + GRU 折外分数。示例与真实推理共用触发规则。 |
 | [拍摄和判断](App/Capture.swift) | 相机和视觉判断通过独立协议接入。画面不清且仍在进食时最多补拍一次。无食物或补拍仍模糊时丢弃。 |
 | [日志存储](App/Journal.swift) | 每条记录对应一张 JPEG，文件名包含毫秒时间、来源和 UUID。 |
 | [照片处理](App/Photos.swift) | 导入时校正方向，限制长边为 2400 像素，重新编码并保存副本。 |

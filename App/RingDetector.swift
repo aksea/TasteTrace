@@ -77,6 +77,7 @@ struct RingDetector<Model: MotionScoring> {
 }
 
 struct CoreMLMotion: MotionScoring {
+    private static let featureCount = 256
     private let encoder: MLModel
     private let head: MLModel
 
@@ -89,10 +90,10 @@ struct CoreMLMotion: MotionScoring {
         return bundle.url(forResource: name, withExtension: "mlmodelc", subdirectory: "Models")
     }
 
-    static var available: Bool { resource("RingEncoder") != nil && resource("MealHead") != nil }
+    static var available: Bool { resource("RingEncoder59") != nil && resource("MealHead59") != nil }
 
     init() throws {
-        guard let encoderURL = Self.resource("RingEncoder"), let headURL = Self.resource("MealHead")
+        guard let encoderURL = Self.resource("RingEncoder59"), let headURL = Self.resource("MealHead59")
         else { throw RingError.unavailable }
         let config = MLModelConfiguration()
         config.computeUnits = .cpuOnly
@@ -119,10 +120,10 @@ struct CoreMLMotion: MotionScoring {
     }
 
     func encode(_ xyz: [Float]) throws -> [Float] {
-        try predict(encoder, input: "xyz", values: xyz, shape: [1, 256, 3], output: "embedding", count: 768)
+        try predict(encoder, input: "xyz", values: xyz, shape: [1, 256, 3], output: "embedding", count: Self.featureCount)
     }
 
     func score(_ features: [Float]) throws -> Double {
-        try Double(predict(head, input: "features", values: features, shape: [1, 4, 768], output: "score", count: 1)[0])
+        try Double(predict(head, input: "features", values: features, shape: [1, 4, NSNumber(value: Self.featureCount)], output: "score", count: 1)[0])
     }
 }

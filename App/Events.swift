@@ -23,7 +23,7 @@ protocol EventSource {
     mutating func nextEvent() -> MealEvent?
 }
 
-/// Replays the first 8 GRU scores of the held-out S001 recording, up to its first trigger.
+/// Replays the first 8 teacher59 GRU scores (small0) of the held-out S001 recording, up to its first trigger.
 /// This runs immediately, without the sensor or a model. Timing never sets the photo date.
 struct ReplaySource: EventSource {
     struct Score {
@@ -33,10 +33,10 @@ struct ReplaySource: EventSource {
 
     private var rows: [Score]
     init(rows: [Score] = [
-        Score(sampleEnd: 1024, value: 0.9897785), Score(sampleEnd: 1280, value: 0.9566778),
-        Score(sampleEnd: 1536, value: 0.7043117), Score(sampleEnd: 1792, value: 0.8574008),
-        Score(sampleEnd: 2048, value: 0.7710309), Score(sampleEnd: 2304, value: 0.9891762),
-        Score(sampleEnd: 2560, value: 0.9748302), Score(sampleEnd: 2816, value: 0.9907659)
+        Score(sampleEnd: 1024, value: 0.95345676), Score(sampleEnd: 1280, value: 0.95944345),
+        Score(sampleEnd: 1536, value: 0.5352309), Score(sampleEnd: 1792, value: 0.5892943),
+        Score(sampleEnd: 2048, value: 0.642597), Score(sampleEnd: 2304, value: 0.94009495),
+        Score(sampleEnd: 2560, value: 0.93604165), Score(sampleEnd: 2816, value: 0.9705474)
     ]) {
         self.rows = rows
     }
