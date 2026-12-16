@@ -86,8 +86,8 @@ def main():
             if (OUT / name).exists():
                 shutil.rmtree(OUT / name)
             shutil.copytree(directory / name, OUT / name)
-        # Drop generated files left by the old 768-dimensional deployment.
-        for legacy in ("MealHead.mlmodelc", "RingEncoder.mlmodelc"):
+        # Drop generated files from earlier deployments.
+        for legacy in ("MealHead.mlmodelc", "RingEncoder.mlmodelc", "MealHead63.mlmodelc", "RingEncoder63.mlmodelc"):
             if (OUT / legacy).is_dir():
                 shutil.rmtree(OUT / legacy)
     print("Verified and compiled both models into", OUT)

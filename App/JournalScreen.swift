@@ -2,11 +2,12 @@ import SwiftUI
 
 struct JournalScreen: View {
     enum Panel: Identifiable {
-        case calendar, demo, add, detail(Meal)
+        case calendar, demo, add, ring, detail(Meal)
         var id: String {
             switch self {
             case .calendar: "calendar"
             case .demo: "demo"
+            case .ring: "ring"
             case .add: "add"
             case .detail(let meal): meal.id.uuidString
             }
@@ -15,6 +16,7 @@ struct JournalScreen: View {
 
     @ViewState private var model: JournalModel
     @ViewState private var panel: Panel?
+    @ViewState private var ring = RingLink()
     @Environment(\.scenePhase) private var phase
     @ViewState private var lastDay = Date.now
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -57,6 +59,7 @@ struct JournalScreen: View {
                 switch item {
                 case .calendar: CalendarPanel(model: model)
                 case .demo: DemoPanel(model: model)
+                case .ring: RingPanel(link: ring)
                 case .add: ImportPanel(model: model)
                 case .detail(let meal): DetailPanel(meal: meal, model: model)
                 }
@@ -96,6 +99,7 @@ struct JournalScreen: View {
                 }
                 Menu {
                     Button { panel = .add } label: { Label("补记一餐", systemImage: "photo.badge.plus") }
+                    Button { panel = .ring } label: { Label("连接戒指", systemImage: "wave.3.right.circle") }
                     Divider()
                     Button { model.enterDemo() } label: { Label("进入演示日志", systemImage: "play.circle") }
                 } label: {

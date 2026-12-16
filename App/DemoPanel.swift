@@ -40,7 +40,7 @@ struct DemoPanel: View {
             PanelHeading(title: "模拟拍摄")
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("连续 3 次得分达到 0.80 时模拟拍摄。照片和判断结果由你指定，仅保存到演示日志。")
+                    Text("连续 \(MealTrigger.consecutive) 次得分 ≥ \(MealTrigger.threshold, specifier: "%.2f") 时模拟拍摄。照片和判断结果由你指定，仅保存到演示日志。")
                         .font(.system(size: 14)).foregroundStyle(Palette.muted).lineSpacing(4)
                     if !CoreMLMotion.available {
                         Text("当前构建仅含示例分数，未打包戒指模型。")

@@ -31,6 +31,7 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>用于连接你的戒指，读取运动数据并在本机识别进食动作。</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST

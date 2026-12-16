@@ -34,5 +34,5 @@ App/Models/*.mlmodelc/
 __pycache__/
 .venv/
 imudino.pt
-teacher_epoch_59.pt
+teacher_epoch_59*.pt
 encoder.pt

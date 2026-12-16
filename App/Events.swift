@@ -5,6 +5,9 @@ enum MealEvent: Equatable {
 }
 
 struct MealTrigger {
+    static let threshold = 0.90
+    static let consecutive = 3
+
     private var streak = 0
     private var fired = false
 
@@ -12,8 +15,8 @@ struct MealTrigger {
 
     mutating func consume(_ score: Double) -> MealEvent? {
         guard !fired else { return nil }
-        streak = score >= 0.80 ? streak + 1 : 0
-        guard streak == 3 else { return nil }
+        streak = score >= Self.threshold ? streak + 1 : 0
+        guard streak == Self.consecutive else { return nil }
         fired = true
         return .candidate
     }

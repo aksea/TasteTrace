@@ -42,7 +42,7 @@ struct RingDetector<Model: MotionScoring> {
 
     init(model: Model) { self.model = model }
 
-    private mutating func breakContinuity() {
+    mutating func breakContinuity() {
         xyz.removeAll(keepingCapacity: true)
         clips.removeAll(keepingCapacity: true)
         trigger.breakContinuity()

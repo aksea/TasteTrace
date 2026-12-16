@@ -2,7 +2,7 @@
 # Export the compact inference checkpoint. No training recordings are needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-weights="${TASTETRACE_ENCODER:-../TasteTrace_Training/results/teacher59/encoder.pt}"
+weights="${TASTETRACE_ENCODER:-../TasteTrace_ML/Current_1.54M/encoder.pt}"
 if [[ ! -f "$weights" ]]; then
     echo "Set TASTETRACE_ENCODER to the teacher59 inference checkpoint (encoder.pt)." >&2
     exit 1

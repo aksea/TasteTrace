@@ -12,7 +12,9 @@ import Testing
         var replay = ReplaySource(rows: zip(values, ends).map { .init(sampleEnd: $1, value: $0) })
         return replay.nextEvent()
     }
-    #expect(trigger([0.8,0.8,0.8], [1024,1280,1536]) == .candidate)
-    #expect(trigger([1,1,0.7999,1,1], [1024,1280,1536,1792,2048]) == nil)
+    #expect(trigger([0.8,0.8,0.8], [1024,1280,1536]) == nil)
+    #expect(trigger([0.9,0.9], [1024,1280]) == nil)
+    #expect(trigger([0.9,0.9,0.9], [1024,1280,1536]) == .candidate)
+    #expect(trigger([1,1,0.8999,1,1], [1024,1280,1536,1792,2048]) == nil)
     #expect(trigger([1,1,1], [1024,1280,1792]) == nil)
 }

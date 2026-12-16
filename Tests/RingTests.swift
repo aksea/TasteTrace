@@ -9,7 +9,7 @@ private struct HighScore: MotionScoring {
     }
     func score(_ features: [Float]) -> Double {
         #expect(features.count == 4)
-        return 0.8
+        return 0.9
     }
 }
 
