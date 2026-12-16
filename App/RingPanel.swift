@@ -26,10 +26,6 @@ struct RingPanel: View {
                     if let notice = link.notice {
                         Text(notice).font(.callout).foregroundStyle(Palette.spice)
                     }
-                    if link.phase == .idle || link.phase == .scanning || link.phase == .waiting {
-                        Text("唤醒戒指，保持在附近。若已连接 M5 或其他手机，请先断开。扫描后选择对应的 RR_ 编号。")
-                            .font(.callout).foregroundStyle(Palette.muted).lineSpacing(4)
-                    }
                     ForEach(link.devices) { device in
                         Button { link.connect(device) } label: {
                             HStack {
@@ -47,9 +43,6 @@ struct RingPanel: View {
                     if link.phase == .awaiting && link.stats.malformed > 0 {
                         Text("已收到 \(link.stats.malformed) 个格式异常的数据包。").font(.callout)
                     }
-                    Divider()
-                    Label("仅在此页前台读取。关闭即断开，不拍照、不写入日志。", systemImage: "lock")
-                        .font(.footnote).foregroundStyle(Palette.muted)
                 }.padding(20)
             }
             Button {
@@ -101,9 +94,9 @@ struct RingPanel: View {
                         Text(String(format: "最近得分 %.3f", score)).monospacedDigit()
                     } else if link.phase == .receiving {
                         ProgressView(value: Double(min(link.stats.continuous, 1024)), total: 1024)
-                        Text("模型已收到 \(min(link.stats.continuous, 1024)) / 1024 点，连续采集约 20.5 秒后首次评分。")
+                        Text("采集中 · \(min(link.stats.continuous, 1024)) / 1024 点")
                     } else {
-                        Text("本次没有可用评分。")
+                        Text("暂无评分")
                     }
                 }
             }.font(.footnote)

@@ -152,12 +152,7 @@ struct JournalScreen: View {
                 .frame(width: 76, height: 76).background(Palette.peach, in: Circle())
             Text(today ? "今天还没有记录" : "这一天没有记录")
                 .font(.system(size: 20, weight: .semibold)).padding(.top, 5)
-            if model.isDemo {
-                Text("点右上角的「模拟拍摄」体验自动记录。")
-                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
-            } else if today || model.visibleMeals.isEmpty {
-                Text("还不能用眼镜自动记录，可以先选一张照片。")
-                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
+            if !model.isDemo && (today || model.visibleMeals.isEmpty) {
                 Button { panel = .add } label: {
                     Label("补记一餐", systemImage: "photo.badge.plus")
                         .font(.system(size: 16, weight: .semibold)).padding(.horizontal, 22)

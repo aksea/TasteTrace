@@ -40,12 +40,6 @@ struct DemoPanel: View {
             PanelHeading(title: "模拟拍摄")
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("连续 \(MealTrigger.consecutive) 次得分 ≥ \(MealTrigger.threshold, specifier: "%.2f") 时模拟拍摄。照片和判断结果由你指定，仅保存到演示日志。")
-                        .font(.system(size: 14)).foregroundStyle(Palette.muted).lineSpacing(4)
-                    if !CoreMLMotion.available {
-                        Text("当前构建仅含示例分数，未打包戒指模型。")
-                            .font(.footnote).foregroundStyle(Palette.muted)
-                    }
                     ScrollView(.horizontal) {
                         HStack(spacing: 10) {
                             ForEach(Sample.allCases) { item in
@@ -71,11 +65,7 @@ struct DemoPanel: View {
                     if first == .unclear {
                         Toggle("仍在进食", isOn: $continuing).toggleStyle(.switch)
                         if continuing {
-                            HStack(spacing: 14) {
-                                thumbnail(sample.alternate).accessibilityLabel("补拍照片")
-                                Text("同一餐的另一帧，用于模拟唯一一次补拍。")
-                                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
-                            }
+                            thumbnail(sample.alternate).accessibilityLabel("补拍照片")
                             options("补拍判断", selection: $second)
                         }
                     }
@@ -91,7 +81,7 @@ struct DemoPanel: View {
                 if recording != nil {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text("正在本机分析戒指数据…").font(.footnote)
+                        Text("正在分析戒指数据…").font(.footnote)
                         Spacer()
                         Button("取消") { recording = nil; busy = false }
                     }
@@ -190,7 +180,7 @@ struct DemoPanel: View {
                 message = (count == 2 ? "补拍 1 次后" : "") + "已保存 1 张照片，时间为 " + meal.date.clock + "。"
             case .discarded(let verdict, let count):
                 message = (count == 2 ? "已补拍 1 次，" : "") + verdict.rawValue + "，未保存照片。"
-            case .duplicate: message = "同一餐已处理，本次未拍照，也未新增记录。"
+            case .duplicate: message = "本餐已处理。"
             case .ended: message = "本餐已结束。"
             }
             message = summary + message

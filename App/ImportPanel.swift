@@ -35,7 +35,7 @@ struct ImportPanel: View {
                             } else {
                                 Image(systemName: "photo.on.rectangle.angled")
                                     .font(.system(size: 38, weight: .light)).foregroundStyle(Palette.spice)
-                                Text("选择一张眼镜或手机拍摄的照片").font(.system(size: 15))
+                                Text("选择一张餐食照片").font(.system(size: 15))
                             }
                         }.frame(maxWidth: .infinity, minHeight: 190)
                             .background(Palette.peach, in: RoundedRectangle(cornerRadius: 18))
@@ -49,12 +49,10 @@ struct ImportPanel: View {
                     if let errorText { Text(errorText).foregroundStyle(.red).font(.system(size: 14)) }
                     if image != nil {
                         DatePicker("拍摄时间", selection: $date, in: ...Date.now).font(.system(size: 14))
-                        Text(hasDate ? "已读取拍摄时间，可手动调整。" : "未读取到拍摄时间，请确认日期和时间。")
-                            .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        if !hasDate {
+                            Text("请确认拍摄时间").font(.callout).foregroundStyle(Palette.muted)
+                        }
                     }
-                    Divider()
-                    Label("仅在本机保存副本，原图保持不变。", systemImage: "lock")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
                 }.padding(.horizontal, 20)
             }
             if let jpeg {
