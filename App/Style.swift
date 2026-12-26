@@ -70,6 +70,7 @@ struct FilledAction: ButtonStyle {
             .padding(.horizontal, 18).padding(.vertical, 8)
             .frame(maxWidth: compact ? nil : .infinity, minHeight: 48)
             .foregroundStyle(.white).background(Palette.green, in: Capsule())
+            .contentShape(Capsule())
             .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.74 : 1)
     }
 }
@@ -131,7 +132,7 @@ extension View {
             .environment(\.locale, Locale(identifier: "zh_CN"))
     }
 
-    func pageLayout() -> some View {
+    func pageInsets() -> some View {
         padding(.horizontal, 20)
             #if os(macOS)
             .padding(.top, 30).padding(.bottom, 24)
@@ -141,7 +142,10 @@ extension View {
             .frame(maxWidth: 600, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .buttonStyle(.plain)
-            .journalStyle()
+    }
+
+    func pageLayout() -> some View {
+        pageInsets().journalStyle()
     }
 
     func softAction() -> some View {

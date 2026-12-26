@@ -1,5 +1,6 @@
 import SwiftUI
 
+#if !PHONE_PREVIEW
 @main
 struct TasteTraceApp: App {
     var body: some Scene {
@@ -16,55 +17,31 @@ struct TasteTraceApp: App {
     }
 }
 
+#endif
+
 @MainActor @Observable
 final class JournalModel {
     var day: Date
     var meals: [Meal] = []
     var items: [UUID: [Food]] = [:]
-    var goals: [Bool: Int] = [:]
-    private var personalDay: Date?
-    var isDemo: Bool { personalDay != nil }
-    var visibleMeals: [Meal] {
-        meals.filter { ($0.origin == .example || $0.origin == .demo) == isDemo }
-    }
-
-    func enterDemo() {
-        guard !isDemo else { return }
-        personalDay = day
-        day = visibleMeals.filter { $0.origin == .example }.map(\.date).max()
-            ?? visibleMeals.map(\.date).max() ?? .now
-    }
-
-    func exitDemo() {
-        guard let previous = personalDay else { return }
-        session.end()
-        currentDemo = nil
-        personalDay = nil
-        day = previous
-    }
-
+    var dailyGoal: Int?
     var problem: String?
-    var currentDemo: DemoSetup?
     let store: LocalJournal
-    let session: CaptureSession
+    let analyzer: (any MealAnalyzing)?
 
-    init(store: LocalJournal = .app, today: Date = .now) {
+    init(store: LocalJournal = .app, today: Date = .now, analyzer: (any MealAnalyzing)? = nil) {
+        self.analyzer = analyzer
         self.day = today
         self.store = store
-        self.session = CaptureSession(journal: store)
         do {
-            try store.prepare {
-                try Sample.examples(on: today)
-            }
+            try store.prepare()
             meals = try store.load()
             for meal in meals {
                 do { items[meal.id] = try store.readFoods(for: meal) }
                 catch { problem = "部分食物明细无法读取，原始照片仍可查看。" }
             }
-            for demo in [false, true] {
-                do { goals[demo] = try store.readGoal(demo: demo) }
-                catch { problem = "无法读取每日目标，请重新设置。" }
-            }
+            do { dailyGoal = try store.readGoal() }
+            catch { problem = "无法读取每日目标，请重新设置。" }
         } catch { problem = error.localizedDescription }
     }
 

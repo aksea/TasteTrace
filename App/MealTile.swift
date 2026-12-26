@@ -10,16 +10,12 @@ struct MealTile: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 16) {
                 Text(meal.date.clock).tasteFont(22, .bold).monospacedDigit()
-                Text(meal.date.mealName + source).tasteFont(12).foregroundStyle(Palette.muted)
+                Text(meal.date.mealName).tasteFont(12).foregroundStyle(Palette.muted)
                 Spacer()
-                Button { flow.sheet = .photo(meal) } label: {
-                    Image(systemName: "photo").tasteFont(16).foregroundStyle(Palette.green)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("查看 \(meal.date.clock) 的照片")
-            }
+            }.frame(minHeight: 44)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("今天吃了什么").tasteFont(17, .bold)
+                    Text(Calendar.current.isDateInToday(meal.date) ? "今天吃了什么" : "这天吃了什么").tasteFont(17, .bold)
                     Spacer()
                     Button { flow.push(.analysis(meal)) } label: {
                         Text("查看分析  ›").tasteFont(13, .medium).foregroundStyle(Palette.green)
@@ -27,7 +23,7 @@ struct MealTile: View {
                     }
                 }.padding(.horizontal, 4)
                 if info.foods.isEmpty {
-                    Button { flow.sheet = .photo(meal) } label: {
+                    Button { flow.photo = meal } label: {
                         Color.clear.aspectRatio(1.65, contentMode: .fit)
                             .overlay { MealPhoto(url: meal.url, fill: true) }
                             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -49,22 +45,16 @@ struct MealTile: View {
                         }
                     }
                 }
-                Button {
-                    flow.push(info.hasValue ? .breakdown(meal) : .edit(meal))
-                } label: {
-                    Text(info.hasValue ? (info.incomplete ? "已填写 " : "本餐估算 ") + "\(info.kcal) kcal" : "＋  补充食物与热量")
-                        .tasteFont(13, .medium).foregroundStyle(Palette.green)
-                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
-                }.padding(.horizontal, 4)
+                if info.hasValue {
+                    Button { flow.push(.breakdown(meal)) } label: {
+                        Text((info.incomplete ? "已填写 " : "本餐估算 ") + "\(info.kcal) kcal")
+                            .tasteFont(13, .medium).foregroundStyle(Palette.green)
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
+                    }.padding(.horizontal, 4)
+                } else if !info.foods.isEmpty {
+                    Text("热量待核对").tasteFont(13).foregroundStyle(Palette.muted).padding(6)
+                }
             }.padding(.horizontal, 16).padding(.vertical, 6).card()
-        }
-    }
-
-    private var source: String {
-        switch meal.origin {
-        case .imported: ""
-        case .example: " · 示例"
-        case .demo: " · 模拟"
         }
     }
 }
@@ -121,7 +111,7 @@ struct DetailPanel: View {
             Spacer()
             MealPhoto(url: after ? second : meal.url)
             Spacer()
-            Text(source).tasteFont(14).foregroundStyle(Palette.muted)
+            Text(meal.origin == .imported ? "本地导入" : "设备拍摄").tasteFont(14).foregroundStyle(Palette.muted)
             Button(role: .destructive) { deleting = true } label: {
                 Label("删除记录", systemImage: "trash").foregroundStyle(.red).frame(height: 44)
             }.buttonStyle(.plain)
@@ -134,13 +124,5 @@ struct DetailPanel: View {
             }
             Button("取消", role: .cancel) {}
         } message: { Text("餐前、餐后照片副本和食物明细将一起删除，原图会保留。") }
-    }
-
-    private var source: String {
-        switch meal.origin {
-        case .example: "眼镜实拍 · 时间为演示设定"
-        case .demo: "模拟拍摄"
-        case .imported: "本地导入"
-        }
     }
 }

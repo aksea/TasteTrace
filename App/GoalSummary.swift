@@ -33,7 +33,7 @@ struct GoalSummary: View {
                         stat("\(period)日总计", history.recorded.isEmpty ? nil : history.sum.formatted(), size: 15)
                     }
                     if let first = history.days.first, let last = history.days.last {
-                        Text(first.date.dayLabel + " — " + last.date.dayLabel + (model.isDemo ? "  ·  示例" : ""))
+                        Text(first.date.dayLabel + " — " + last.date.dayLabel)
                             .tasteFont(12).foregroundStyle(Palette.muted)
                     }
                     chart(history).padding(.vertical, 12)
@@ -129,7 +129,7 @@ struct GoalEditor: View {
                             Text("kcal").tasteFont(15).foregroundStyle(Palette.muted)
                         }
                     }.padding(20).frame(maxWidth: .infinity, minHeight: 132, alignment: .leading).card(shadow: false)
-                    Text(!valid ? "请输入 1 至 99999 之间的整数。" : model.isDemo ? "演示目标仅在演示日志中生效。" : "目标仅保存在本机，可随时调整。")
+                    Text(!valid ? "请输入 1 至 99999 之间的整数。" : "目标仅保存在本机，可随时调整。")
                         .tasteFont(13).foregroundStyle(valid ? Palette.muted : .red)
                 }
             }

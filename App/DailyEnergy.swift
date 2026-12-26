@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct EnergyHeader: View {
+    @Environment(JournalModel.self) private var model
     @Environment(JournalFlow.self) private var flow
     var summary = false
     var body: some View {
@@ -8,13 +9,13 @@ struct EnergyHeader: View {
             Text("TasteTrace").tasteFont(19, .bold)
             Spacer(minLength: 0)
             if summary {
-                Button { flow.back() } label: {
-                    Label(flow.path.dropLast().last == .daily ? "每日热量" : "日志", systemImage: "chevron.left")
+                Button { model.day = .now; flow.path = [.journal, .daily] } label: {
+                    Label("今日", systemImage: "chevron.left")
                         .frame(minHeight: 44)
                 }
             } else {
-                Button { flow.journal() } label: {
-                    Label("日志", systemImage: "chevron.left").frame(minHeight: 44)
+                Button { flow.home() } label: {
+                    Label("主页", systemImage: "chevron.left").frame(minHeight: 44)
                 }
                 Button { flow.push(.summary) } label: {
                     Text("汇总").padding(.horizontal, 20).frame(minHeight: 32)
@@ -33,7 +34,7 @@ struct DailyEnergy: View {
     private let cal = Calendar.current
 
     var body: some View {
-        let meals = model.visibleMeals.on(model.day)
+        let meals = model.meals.on(model.day)
         let anchor = weekEnd.flatMap { end -> Date? in
             let distance = cal.dateComponents([.day], from: cal.startOfDay(for: model.day), to: cal.startOfDay(for: end)).day ?? -1
             return (0..<7).contains(distance) ? end : nil
@@ -47,7 +48,7 @@ struct DailyEnergy: View {
                 Text("每日热量").tasteFont(28, .bold)
                 Button { flow.push(.calendar) } label: {
                     HStack(spacing: 6) {
-                        Text(model.day.dayLabel + (today ? "  ·  今天" : "") + (model.isDemo ? "  ·  示例" : ""))
+                        Text(model.day.dayLabel + (today ? "  ·  今天" : ""))
                         Image(systemName: "chevron.down").font(.caption2)
                     }.tasteFont(14).foregroundStyle(Palette.muted).frame(minHeight: 32)
                 }
@@ -55,9 +56,9 @@ struct DailyEnergy: View {
                 FoodLegend().padding(.vertical, 12)
                 progressCard(day)
                 Button {
-                    if model.isDemo { flow.sheet = .demo } else { flow.push(.add) }
+                    flow.push(.add)
                 } label: {
-                    Label(model.isDemo ? "模拟拍摄" : "记录一餐", systemImage: model.isDemo ? "play.fill" : "plus")
+                    Label("记录一餐", systemImage: "plus")
                 }.buttonStyle(FilledAction()).padding(.top, 20)
                 HStack {
                     Text(today ? "今天的记录" : "当日记录").tasteFont(18, .bold)
@@ -74,7 +75,7 @@ struct DailyEnergy: View {
                         mealRow(meal).padding(.bottom, 10)
                     }
                 }
-                Text(model.isDemo ? "示例热量仅用于演示。" : "仅统计已填写的热量，未填写的餐次不计入总量。")
+                Text("仅统计已填写的热量，未填写的餐次不计入总量。")
                     .tasteFont(12).foregroundStyle(Palette.muted).padding(.vertical, 16)
             }
             .padding(.horizontal, 14)
@@ -117,7 +118,7 @@ struct DailyEnergy: View {
             HStack {
                 Text(cal.isDateInToday(model.day) ? "今日摄入" : "当日摄入").tasteFont(16, .bold)
                 Spacer()
-                Text(model.usesExampleGoal ? "示例目标 · 可调整" : "我的目标").tasteFont(12).foregroundStyle(Palette.muted)
+                Text(model.usesDefaultGoal ? "默认目标 · 可调整" : "我的目标").tasteFont(12).foregroundStyle(Palette.muted)
             }
             HStack(spacing: 14) {
                 ZStack {
@@ -157,15 +158,15 @@ struct DailyEnergy: View {
 
     private func mealRow(_ meal: Meal) -> some View {
         let info = model.intake(meal)
-        return Button { flow.push(.breakdown(meal)) } label: {
+        return Button { flow.push(info.hasValue ? .breakdown(meal) : .analysis(meal)) } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(meal.date.mealName + "  ·  " + meal.date.clock).tasteFont(15, .bold)
-                    Text(info.foods.isEmpty ? "补充食物与热量" : info.names())
+                    Text(info.foods.isEmpty ? "查看分析" : info.names())
                         .tasteFont(12).foregroundStyle(Palette.muted).lineLimit(2)
                 }.multilineTextAlignment(.leading)
                 Spacer()
-                Text(info.hasValue ? "\(info.kcal) kcal" : "待填写")
+                Text(info.hasValue ? "\(info.kcal) kcal" : "待核对")
                     .tasteFont(14, .semibold).foregroundStyle(Palette.green)
             }.padding(16).frame(minHeight: 76).card(16, shadow: false)
         }

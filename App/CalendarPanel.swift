@@ -60,13 +60,13 @@ struct CalendarPanel: View {
                             .tasteFont(19, .bold)
                         Spacer()
                         move(-1)
-                        move(1).disabled(!model.isDemo && calendar.isDate(month, equalTo: .now, toGranularity: .month))
+                        move(1).disabled(calendar.isDate(month, equalTo: .now, toGranularity: .month))
                     }.padding(.top, 12)
                     monthView
                     Text("圆环显示食物热量占比，纯绿圈表示已记录照片。")
                         .tasteFont(12).foregroundStyle(Palette.muted).padding(.top, 18)
                     FoodLegend(showBlank: true)
-                    Text("已选 " + selected.dayLabel).tasteFont(13).foregroundStyle(Palette.green)
+                    Text("未来日期不可选").tasteFont(12).foregroundStyle(Palette.muted)
                 }.padding(.horizontal, 2)
             }
             HStack(spacing: 16) {
@@ -93,7 +93,7 @@ struct CalendarPanel: View {
             }
             ForEach(0..<offset, id: \.self) { _ in Color.clear.frame(height: 1) }
             ForEach(days) { day in
-                let future = !model.isDemo && day.date > .now
+                let future = day.date > .now
                 let chosen = calendar.isDate(day.date, inSameDayAs: selected)
                 Button { selected = day.date } label: {
                     ZStack {
@@ -115,7 +115,7 @@ struct CalendarPanel: View {
             if let next = calendar.date(byAdding: .month, value: delta, to: month) {
                 month = next
                 let proposed = calendar.date(byAdding: .month, value: delta, to: selected) ?? next
-                selected = model.isDemo ? proposed : min(proposed, .now)
+                selected = min(proposed, .now)
             }
         } label: {
             Image(systemName: delta > 0 ? "chevron.right" : "chevron.left").tasteFont(14, .medium)

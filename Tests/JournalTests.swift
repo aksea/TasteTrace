@@ -22,11 +22,14 @@ struct JournalTests {
     @Test func persistAndDelete() throws {
         defer { cleanup() }
         let model = JournalModel(store: temp, today: day)
-        #expect(model.meals.count == 2)
+        #expect(model.meals.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: temp.folder.path).isEmpty)
+        let first = try temp.save(Sample.rice.photo(at: day), origin: .imported)
+        let second = try temp.save(Sample.greens.photo(at: day.addingTimeInterval(7200)), origin: .imported)
         let nextDay = day.addingTimeInterval(86400)
         let saved = try temp.save(Sample.soup.photo(at: nextDay), origin: .imported)
         let restarted = JournalModel(store: temp, today: nextDay)
-        #expect(restarted.meals.on(day).map(\.date) == restarted.meals.map(\.date).sorted().prefix(2).map { $0 })
+        #expect(restarted.meals.on(day) == [first, second])
         #expect(restarted.meals.on(nextDay) == [saved])
         for meal in restarted.meals { restarted.delete(meal) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: temp.folder.path).isEmpty)
@@ -35,7 +38,7 @@ struct JournalTests {
 
     @Test func duplicateAndNewMeal() async throws {
         defer { cleanup() }
-        try temp.prepare { [] }
+        try temp.prepare()
         let flow = CaptureSession(journal: temp)
         let verifier = ScriptedVerifier(first: .clear, second: .clear)
         func event(_ event: MealEvent) async throws -> CaptureResult {
@@ -54,7 +57,7 @@ struct JournalTests {
 
     @Test func retryUsesNewFrameAndItsTime() async throws {
         defer { cleanup() }
-        try temp.prepare { [] }
+        try temp.prepare()
         let result = try await CaptureSession(journal: temp).handle(.candidate, camera: camera,
             verifier: ScriptedVerifier(first: .unclear, second: .clear), stillEating: { true })
         guard case .saved(let meal, 2) = result else { Issue.record("Retry failed"); return }
@@ -65,7 +68,7 @@ struct JournalTests {
 
     @Test func noFoodAndUnclearLimits() async throws {
         defer { cleanup() }
-        try temp.prepare { [] }
+        try temp.prepare()
         let flow = CaptureSession(journal: temp)
         func check(_ first: Verdict, _ second: Verdict, _ ongoing: Bool, _ expected: CaptureResult) async throws {
             let verifier = ScriptedVerifier(first: first, second: second)
@@ -95,33 +98,28 @@ struct JournalTests {
     #expect(throws: PhotoError.self) { try FoodPhoto.decode(Data([0,1])) }
 }
 
-@Test @MainActor func independentJournals() async throws {
+@Test @MainActor func archivedMealsRemainUntouchedAndInvisible() throws {
     let store = LocalJournal(folder: URL.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: store.folder) }
-    let today = Calendar.current.startOfDay(for: .now)
-    let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: today))
-    let model = JournalModel(store: store, today: today)
-    #expect(model.visibleMeals.isEmpty)
-    let personal = try store.save(Sample.rice.photo(at: yesterday), origin: .imported)
-    model.added(personal)
-    model.enterDemo()
-    #expect(model.visibleMeals.count == 2)
-    #expect(model.visibleMeals.allSatisfy { $0.origin == .example })
-    let result = try await model.session.handle(.candidate, camera: DemoCamera(sample: .rice, date: yesterday),
+    try store.prepare()
+    let photo = try Sample.rice.photo(at: .now)
+    let personal = try store.save(photo, origin: .imported)
+    let legacy = ["demo", "example"].map { store.folder.appending(path: "1634567890000_\($0)_\(UUID().uuidString).jpg") }
+    for url in legacy { try photo.jpeg.write(to: url) }
+    let model = JournalModel(store: store)
+    #expect(model.meals == [personal])
+    #expect(model.history(ending: .now, count: 30).sum == 0)
+    for url in legacy { #expect(try Data(contentsOf: url) == photo.jpeg) }
+}
+
+@Test @MainActor func realCaptureUsesDeviceOrigin() async throws {
+    let store = LocalJournal(folder: URL.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: store.folder) }
+    try store.prepare()
+    let camera = DemoCamera(sample: .rice, date: .now)
+    let result = try await CaptureSession(journal: store).handle(.candidate, camera: camera,
         verifier: ScriptedVerifier(first: .clear, second: .clear), stillEating: { true })
-    guard case .saved(let demo, _) = result else { Issue.record("Missing demo meal"); return }
-    model.added(demo)
-    #expect(model.visibleMeals.on(yesterday) == [demo])
-    model.day = today
-    model.exitDemo()
-    #expect(model.day == yesterday)
-    #expect(!model.session.active)
-    #expect(model.visibleMeals == [personal])
-    let restarted = JournalModel(store: store)
-    #expect(restarted.visibleMeals == [personal])
-    restarted.enterDemo()
-    restarted.delete(demo)
-    restarted.exitDemo()
-    #expect(restarted.visibleMeals == [personal])
-    #expect(FileManager.default.fileExists(atPath: personal.url.path))
+    guard case .saved(let meal, _) = result else { Issue.record("Missing meal"); return }
+    #expect(meal.origin == .captured)
+    #expect(JournalModel(store: store).meals == [meal])
 }

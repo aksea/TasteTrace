@@ -1,55 +1,131 @@
 import SwiftUI
 
+/// The editor works on a copy. Only the analysis confirmation changes the journal.
+struct MealReview {
+    let meal: Meal
+    var foods: [Food]
+
+    @MainActor func confirm(in model: JournalModel, flow: JournalFlow) throws {
+        try model.saveFoods(foods, for: meal)
+        flow.push(.breakdown(meal))
+    }
+}
+
 struct AnalysisPanel: View {
     let meal: Meal
     @Environment(JournalModel.self) private var model
     @Environment(JournalFlow.self) private var flow
+    @ViewState private var draft: [Food]?
+    @ViewState private var editing = false
+    @ViewState private var discard = false
+    @ViewState private var recognizing = false
+    @ViewState private var attempted = false
+    @ViewState private var recognitionNote: String?
+
+    private var foods: [Food] { draft ?? model.intake(meal).foods }
+    private var changed: Bool { foods != model.intake(meal).foods }
 
     var body: some View {
-        let info = model.intake(meal)
-        VStack(spacing: 16) {
-            BackHeading(title: "餐食分析", done: "完成") { flow.journal() }
+        if editing {
+            FoodEditor(foods: foods, cancel: { editing = false }) { result in
+                draft = result
+                editing = false
+            }
+        } else {
+            review
+        }
+    }
+
+    private var review: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 0) {
+                Button { leave() } label: {
+                    Image(systemName: "chevron.left").tasteFont(17, .medium)
+                        .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
+                }.accessibilityLabel("返回").keyboardShortcut(.cancelAction)
+                Text("餐食分析").tasteFont(23, .bold).foregroundStyle(Palette.ink)
+                Spacer()
+                Button { leave() } label: {
+                    Text("完成").tasteFont(15, .semibold).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+            }.foregroundStyle(Palette.green)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Button { flow.sheet = .photo(meal) } label: {
-                        Color.clear.aspectRatio(1.65, contentMode: .fit)
+                    Button { flow.photo = meal } label: {
+                        Color.clear.aspectRatio(1.60, contentMode: .fit)
                             .overlay { MealPhoto(url: meal.url, fill: true) }
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                     }.accessibilityLabel("查看完整照片")
                     Text(meal.date.dayLabel + "  ·  " + meal.date.clock)
                         .tasteFont(14).foregroundStyle(Palette.muted)
                     HStack {
-                        Text(meal.origin == .example ? "示例食物" : "食物明细").tasteFont(20, .bold)
+                        Text(model.analyzer != nil && !foods.isEmpty ? "识别结果" : "食物明细")
+                            .tasteFont(20, .bold)
                         Spacer()
-                        Button { flow.push(.edit(meal)) } label: {
+                        Button { editing = true } label: {
                             Text("编辑").tasteFont(15, .medium).foregroundStyle(Palette.green)
-                                .frame(minWidth: 44, minHeight: 44)
-                        }
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }.disabled(recognizing)
                     }
-                    if info.foods.isEmpty {
-                        Text("对照照片，手动填写食物名称、分类和热量。")
-                            .tasteFont(14).foregroundStyle(Palette.muted)
-                            .padding(20).frame(maxWidth: .infinity, alignment: .leading).card(16, shadow: false)
+                    if recognizing {
+                        ProgressView("正在识别食物…").frame(maxWidth: .infinity, minHeight: 90)
+                    } else if foods.isEmpty {
+                        Text(recognitionNote ?? "这餐还没有食物明细。点「编辑」对照照片填写名称和分类。")
+                            .tasteFont(14).foregroundStyle(Palette.muted).padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading).card(16, shadow: false)
                     } else {
                         VStack(spacing: 0) {
-                            ForEach(info.foods) { item in
-                                HStack {
-                                    Text(item.name).tasteFont(16, .semibold)
-                                    Spacer()
+                            ForEach(foods) { item in
+                                HStack(spacing: 12) {
+                                    Text(item.name).tasteFont(16, .semibold).frame(maxWidth: .infinity, alignment: .leading)
                                     Text(item.group.rawValue).tasteFont(13).foregroundStyle(Palette.muted)
-                                }.frame(minHeight: 44)
-                                if item.id != info.foods.last?.id { Divider() }
+                                        .frame(width: 100, alignment: .leading)
+                                }.frame(minHeight: 42)
+                                if item.id != foods.last?.id { Divider() }
                             }
-                        }.padding(.horizontal, 18).padding(.vertical, 8).card(16, shadow: false)
-                        Text(model.isDemo ? "演示数据仅用于展示，不代表照片中的实际食物与份量。" : "食物和热量由你填写，可随时编辑。")
-                            .tasteFont(13).foregroundStyle(Palette.muted)
+                        }.padding(.horizontal, 18).padding(.vertical, 10).card(16, shadow: false)
+                        Text("请核对食物名称与分类。实际份量和热量以你确认的信息为准。")
+                            .tasteFont(13).foregroundStyle(Palette.muted).padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
                     }
                 }
             }
-            Button(info.foods.isEmpty ? "添加食物" : "查看热量分析") {
-                flow.push(info.foods.isEmpty ? .edit(meal) : .breakdown(meal))
-            }.buttonStyle(FilledAction())
+            Button("保存分析") { save() }.buttonStyle(FilledAction()).disabled(foods.isEmpty || recognizing)
         }.pageLayout()
+        .task { await recognizeIfNeeded() }
+        .alert("保存对这餐的修改？", isPresented: $discard) {
+            Button("保存分析") { save() }
+            Button("放弃修改", role: .destructive) { flow.back() }
+            Button("继续核对", role: .cancel) {}
+        }
+    }
+
+    private func leave() {
+        if changed { discard = true } else { flow.back() }
+    }
+
+    private func recognizeIfNeeded() async {
+        guard !attempted, foods.isEmpty, let analyzer = model.analyzer else { return }
+        attempted = true
+        recognizing = true
+        defer { recognizing = false }
+        do {
+            let result = try await analyzer.foods(for: meal)
+            try Task.checkCancellation()
+            if !result.isEmpty { draft = result }
+        } catch is CancellationError {
+            attempted = false
+        } catch {
+            recognitionNote = "暂时无法识别。你可以点「编辑」手动核对这餐。"
+        }
+    }
+
+    private func save() {
+        do {
+            try MealReview(meal: meal, foods: foods).confirm(in: model, flow: flow)
+            draft = nil
+        } catch { model.problem = error.localizedDescription }
     }
 }
 
@@ -60,6 +136,7 @@ struct FoodEditor: View {
         var group: FoodGroup
         var grams: String
         var kcal: String
+        var expanded = false
 
         init(_ item: Food = Food(name: "", group: .carbs)) {
             id = item.id
@@ -69,31 +146,35 @@ struct FoodEditor: View {
             kcal = item.kcal.map(String.init) ?? ""
         }
 
+        var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var valid: Bool {
+            (grams.isEmpty || (1...99999).contains(Int(grams) ?? -1)) &&
+            (kcal.isEmpty || (0...99999).contains(Int(kcal) ?? -1))
+        }
         var food: Food? {
-            let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty,
-                  grams.isEmpty || (1...99999).contains(Int(grams) ?? -1),
-                  kcal.isEmpty || (0...99999).contains(Int(kcal) ?? -1) else { return nil }
+            guard !title.isEmpty, valid else { return nil }
             return Food(id: id, name: title, group: group, grams: Int(grams), kcal: Int(kcal))
         }
     }
 
-    let meal: Meal
-    @Environment(JournalModel.self) private var model
-    @Environment(JournalFlow.self) private var flow
+    let cancel: () -> Void
+    let complete: ([Food]) -> Void
     @ViewState private var rows: [Draft]
-    @ViewState private var confirmClear = false
+    @FocusState private var focus: UUID?
 
-    init(meal: Meal, foods: [Food]) {
-        self.meal = meal
+    init(foods: [Food], cancel: @escaping () -> Void, complete: @escaping ([Food]) -> Void) {
+        self.cancel = cancel
+        self.complete = complete
         _rows = State(initialValue: foods.isEmpty ? [Draft()] : foods.map(Draft.init))
     }
 
     var body: some View {
-        let valid = rows.allSatisfy { $0.food != nil }
-        VStack(spacing: 18) {
+        let result = rows.compactMap(\.food)
+        let valid = rows.allSatisfy { $0.title.isEmpty || $0.valid }
+        VStack(spacing: 20) {
             HStack {
-                Button("取消") { flow.back() }.keyboardShortcut(.cancelAction).frame(minWidth: 44, minHeight: 44).foregroundStyle(Palette.green)
+                Button("取消", action: cancel).keyboardShortcut(.cancelAction)
+                    .frame(minWidth: 44, minHeight: 44).foregroundStyle(Palette.green)
                 Spacer()
                 Text("编辑食物").tasteFont(22, .bold)
                 Spacer()
@@ -101,14 +182,25 @@ struct FoodEditor: View {
             }
             ScrollViewReader { scroll in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 18) {
                         Text("核对食物名称与分类").tasteFont(14).foregroundStyle(Palette.muted)
                         VStack(spacing: 0) {
                             ForEach($rows) { $row in
-                                VStack(spacing: 6) {
-                                    HStack(spacing: 6) {
-                                        TextField("食物名称", text: $row.name).textFieldStyle(.plain)
-                                            .tasteFont(16, .semibold).frame(minHeight: 44)
+                                VStack(spacing: 8) {
+                                    HStack(spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            TextField("食物名称", text: $row.name)
+                                                .textFieldStyle(.plain).tasteFont(16, .semibold)
+                                                .focused($focus, equals: row.id).submitLabel(.next)
+                                                .onSubmit { next(after: row.id) }
+                                            Button { row.expanded.toggle() } label: {
+                                                HStack(spacing: 4) {
+                                                    Text("份量与热量")
+                                                    Image(systemName: row.expanded ? "chevron.up" : "chevron.down")
+                                                        .font(.system(size: 9))
+                                                }.tasteFont(12).foregroundStyle(Palette.muted).frame(minHeight: 32).contentShape(Rectangle())
+                                            }.accessibilityLabel("编辑 \(row.name) 的份量与热量")
+                                        }
                                         Menu {
                                             Picker("食物类别", selection: $row.group) {
                                                 ForEach(FoodGroup.allCases) { category in
@@ -116,53 +208,45 @@ struct FoodEditor: View {
                                                 }
                                             }
                                         } label: {
-                                            HStack(spacing: 6) {
-                                                Text(row.group.rawValue)
-                                                Image(systemName: "chevron.down").font(.caption2)
-                                            }.tasteFont(13, .medium)
-                                                .frame(minWidth: 82, minHeight: 34)
+                                            Text(row.group.rawValue).tasteFont(13, .medium)
+                                                .frame(minWidth: 98, minHeight: 34)
                                                 .foregroundStyle(Palette.green).background(Palette.light, in: Capsule())
+                                                .frame(minHeight: 44)
                                         }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
-                                        Button {
-                                            let id = row.id
-                                            rows.removeAll { $0.id == id }
-                                        } label: {
-                                            Image(systemName: "minus.circle").foregroundStyle(Palette.muted)
-                                                .frame(width: 40, height: 44).contentShape(Rectangle())
-                                        }.accessibilityLabel("移除食物 " + row.name)
+                                            .accessibilityLabel("食物类别，" + row.group.rawValue)
                                     }
-                                    HStack {
-                                        amount("份量", "g", $row.grams)
-                                        amount("热量", "kcal", $row.kcal)
+                                    if row.expanded {
+                                        HStack {
+                                            amount("份量", "g", $row.grams)
+                                            amount("热量", "kcal", $row.kcal)
+                                        }
                                     }
                                 }.padding(.vertical, 12).id(row.id)
                                 if rows.last?.id != row.id { Divider() }
                             }
-                            Button {
-                                let item = Draft()
-                                rows.append(item)
-                                withAnimation { scroll.scrollTo("add", anchor: .bottom) }
-                            } label: {
-                                Label("添加食物", systemImage: "plus").tasteFont(15, .medium)
-                                    .foregroundStyle(Palette.green).frame(maxWidth: .infinity, minHeight: 48)
-                            }.id("add")
-                        }.padding(.horizontal, 16).card(18, shadow: false)
-                        Text("名称必填。份量和热量可留空，填写时请使用整数。热量为该份食物的总热量。")
-                            .tasteFont(13).foregroundStyle(Palette.muted)
-                        if rows.contains(where: { !$0.name.isEmpty && $0.food == nil }) {
-                            Text("请检查名称、份量和热量。份量应大于零，数值最多五位。").tasteFont(13).foregroundStyle(.red)
-                        }
+                        }.padding(.horizontal, 18).card(18, shadow: false)
+                        Text(valid ? "按回车换到下一项，清空名称可移除该项。份量和热量可以留空。"
+                                   : "请填写整数。份量应大于零，热量不能为负，数值最多五位。")
+                            .tasteFont(13).foregroundStyle(valid ? Palette.muted : .red).padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
                     }
+                }.onChange(of: focus) {
+                    if let focus { scroll.scrollTo(focus) }
                 }
             }
-            Button("完成编辑") {
-                if rows.isEmpty { confirmClear = true } else { save() }
-            }.buttonStyle(FilledAction()).disabled(!valid)
+            Button("完成编辑") { complete(result) }
+                .buttonStyle(FilledAction()).disabled(!valid || result.isEmpty)
         }.pageLayout()
-        .alert("清空这餐的食物明细？", isPresented: $confirmClear) {
-            Button("清空", role: .destructive) { save() }
-            Button("取消", role: .cancel) {}
-        } message: { Text("照片和拍摄时间会保留。") }
+    }
+
+    private func next(after id: UUID) {
+        guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
+        if i == rows.count - 1 {
+            guard !rows[i].title.isEmpty else { return }
+            rows.append(Draft())
+        }
+        focus = rows[i+1].id
     }
 
     private func amount(_ title: String, _ unit: String, _ value: Binding<String>) -> some View {
@@ -174,15 +258,6 @@ struct FoodEditor: View {
             Text(unit).foregroundStyle(Palette.muted)
         }.tasteFont(14).padding(.horizontal, 10).frame(minHeight: 42)
             .background(Palette.row, in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func save() {
-        let items = rows.compactMap(\.food)
-        guard items.count == rows.count else { return }
-        do {
-            try model.saveFoods(items, for: meal)
-            flow.back()
-        } catch { model.problem = error.localizedDescription }
     }
 }
 
@@ -241,7 +316,7 @@ struct Breakdown: View {
             HStack {
                 Text(meal == nil ? "当日估算热量" : "本餐估算热量")
                 Spacer()
-                Text(model.isDemo ? "示例数据" : "手动填写").foregroundStyle(Palette.green)
+                Text("按食物分类").foregroundStyle(Palette.green)
             }.tasteFont(13).foregroundStyle(Palette.muted)
             HStack(alignment: .lastTextBaseline) {
                 Text(info.hasValue ? info.kcal.formatted() : "—").tasteFont(40, .bold)

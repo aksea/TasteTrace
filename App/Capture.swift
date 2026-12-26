@@ -14,23 +14,6 @@ protocol FoodVerifier: Sendable {
     func check(_ photo: Photo, attempt: Int) async throws -> Verdict
 }
 
-struct DemoCamera: MealCamera {
-    let sample: Sample
-    let date: Date
-    func capture(attempt: Int) async throws -> Photo {
-        let frame = attempt == 1 ? sample : sample.alternate
-        return try frame.photo(at: date.addingTimeInterval(TimeInterval(attempt - 1)))
-    }
-}
-
-struct ScriptedVerifier: FoodVerifier {
-    let first: Verdict
-    let second: Verdict
-    func check(_ photo: Photo, attempt: Int) async throws -> Verdict {
-        attempt == 1 ? first : second
-    }
-}
-
 enum CaptureResult: Equatable {
     case saved(Meal, attempts: Int)
     case discarded(Verdict, attempts: Int)
@@ -38,7 +21,7 @@ enum CaptureResult: Equatable {
     case ended
 }
 
-/// One candidate per explicitly delimited demo meal, including discarded attempts.
+/// One candidate per explicitly delimited meal, including discarded attempts.
 /// The in-flight guard also covers simultaneous triggers while waiting for a camera or verifier.
 @MainActor
 final class CaptureSession {
@@ -66,7 +49,7 @@ final class CaptureSession {
                 try Task.checkCancellation()
                 switch verdict {
                 case .clear:
-                    return .saved(try journal.save(photo, origin: .demo), attempts: attempt)
+                    return .saved(try journal.save(photo, origin: .captured), attempts: attempt)
                 case .unclear where attempt == 1 && stillEating():
                     continue
                 default:

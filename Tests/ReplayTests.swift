@@ -16,3 +16,11 @@ import Testing
     #expect(trigger([1,1,0.7999,1,1], [1024,1280,1536,1792,2048]) == nil)
     #expect(trigger([1,1,1], [1024,1280,1792]) == nil)
 }
+
+@Test func triggerFiresOncePerStreak() {
+    var signal = EatingTrigger()
+    let results = [0.95, 0.85, 0.83, 0.99, 0.1, 0.81, 0.84, 0.89].enumerated().compactMap {
+        signal.consume(sampleEnd: $0.offset * 256, score: $0.element)
+    }
+    #expect(results == [.candidate, .candidate])
+}

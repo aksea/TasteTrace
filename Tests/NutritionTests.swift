@@ -10,10 +10,10 @@ struct NutritionTests {
 
     @Test func oldPhotosAreNotAssignedSampleCalories() throws {
         defer { cleanup() }
-        try store.prepare { [] }
+        try store.prepare()
         let meal = try store.save(Sample.rice.photo(at: day), origin: .imported)
         let model = JournalModel(store: store, today: day)
-        #expect(model.visibleMeals == [meal])
+        #expect(model.meals == [meal])
         let summary = model.history(ending: day, count: 7)
         #expect(summary.days.count == 7)
         #expect(summary.days.last?.mealCount == 1)
@@ -32,7 +32,7 @@ struct NutritionTests {
                      Food(name: "汤", group: .vegetables)]
         try model.saveFoods(items, for: meal)
         let restarted = JournalModel(store: store, today: day)
-        #expect(restarted.visibleMeals == [meal])
+        #expect(restarted.meals == [meal])
         #expect(try Data(contentsOf: store.afterURL(meal)) == jpeg)
         #expect(restarted.intake(meal).foods == items)
         #expect(restarted.intake(meal).energy(.carbs) == 174)
@@ -41,7 +41,7 @@ struct NutritionTests {
         for url in [meal.url, store.afterURL(meal), store.foodURL(meal)] {
             #expect(!FileManager.default.fileExists(atPath: url.path))
         }
-        #expect(JournalModel(store: store).visibleMeals.isEmpty)
+        #expect(JournalModel(store: store).meals.isEmpty)
     }
 
     @Test func sumsGroupMealsByDayAndExcludeMissingValues() throws {
@@ -63,48 +63,61 @@ struct NutritionTests {
         #expect(model.history(ending: day, count: 30).sum == 3570)
     }
 
-    @Test func differentGoalsAndFoodInDemo() throws {
+    @Test func onlyPersonalGoalIsLoaded() throws {
         defer { cleanup() }
+        try store.prepare()
+        try Data("2200".utf8).write(to: store.folder.appending(path: "demo-goal.json"))
         let model = JournalModel(store: store, today: day)
-        #expect(model.usesExampleGoal)
+        #expect(model.usesDefaultGoal)
+        #expect(model.goal == 1800)
         #expect(throws: (any Error).self) { try model.saveGoal(0) }
         try model.saveGoal(2000)
-        model.enterDemo()
-        #expect(model.goal == 1800)
-        #expect(model.history(ending: day, count: 7).sum == 910)
-        try model.saveGoal(2200)
-        let sample = try #require(model.visibleMeals.on(day).first)
-        try model.saveFoods([], for: sample)
-        model.exitDemo()
-        #expect(model.goal == 2000)
-        #expect(model.history(ending: day, count: 7).mean == nil)
-        let again = JournalModel(store: store, today: day)
-        #expect(again.goal == 2000)
-        again.enterDemo()
-        #expect(again.goal == 2200)
-        #expect(again.intake(sample).foods.isEmpty)
+        #expect(JournalModel(store: store).goal == 2000)
+    }
+
+    @Test func reviewDoesNotPersistUntilConfirmed() throws {
+        defer { cleanup() }
+        let model = JournalModel(store: store, today: day)
+        #expect(model.analyzer == nil)
+        let meal = try store.saveImport(Sample.rice.photo(at: day), after: nil)
+        model.added(meal)
+        let flow = JournalFlow()
+        flow.journal()
+        flow.push(.analysis(meal))
+        var draft = MealReview(meal: meal, foods: [])
+        draft.foods.append(Food(name: "蔬菜", group: .vegetables, kcal: 60))
+        #expect(model.intake(meal).foods.isEmpty)
+        #expect(try store.readFoods(for: meal).isEmpty)
+        try draft.confirm(in: model, flow: flow)
+        #expect(flow.path.last == .breakdown(meal))
+        #expect(model.intake(meal).foods == draft.foods)
+        #expect(JournalModel(store: store).history(ending: day, count: 1).sum == 60)
+        model.delete(meal)
+        flow.back()
+        #expect(throws: (any Error).self) { try draft.confirm(in: model, flow: flow) }
+        #expect(flow.path.last == .analysis(meal))
     }
 
     @Test func malformedMetadataDoesNotHidePhoto() throws {
         defer { cleanup() }
-        try store.prepare { [] }
+        try store.prepare()
         let meal = try store.save(Sample.rice.photo(at: day), origin: .imported)
         try Data("broken".utf8).write(to: store.foodURL(meal))
         let model = JournalModel(store: store, today: day)
-        #expect(model.visibleMeals == [meal])
+        #expect(model.meals == [meal])
         #expect(model.problem != nil)
         #expect(model.intake(meal).foods.isEmpty)
     }
 
-    @Test func switchingPagesRestoresJournalAndEndsDemo() throws {
+    @Test func homeAndJournalNavigation() throws {
         defer { cleanup() }
         let model = JournalModel(store: store, today: day)
         let flow = JournalFlow()
+        #expect(flow.path.isEmpty)
         flow.push(.calendar)
         flow.journal()
         #expect(flow.path == [.journal])
-        model.enterDemo()
-        let meal = try #require(model.visibleMeals.first)
+        let meal = try store.save(Sample.greens.photo(at: day), origin: .imported)
         flow.push(.analysis(meal))
         flow.push(.edit(meal))
         flow.back()
@@ -115,15 +128,15 @@ struct NutritionTests {
         flow.push(.goal)
         flow.back()
         #expect(flow.path == [.journal, .daily, .summary])
-        flow.home(model)
+        flow.home()
         #expect(flow.path.isEmpty)
-        #expect(!model.isDemo)
         #expect(model.day == day)
-        #expect(model.visibleMeals.isEmpty)
+        #expect(model.meals.isEmpty)
     }
 
     @Test func homeAssetsIncluded() throws {
-        for name in ["Tomato", "Egg", "Broccoli", "Corn", "Rice", "Greens"] {
+        for sticker in FoodSticker.allCases {
+            let name = sticker.rawValue
             let url = try #require(Bundle.tasteResources.url(forResource: name, withExtension: "png"))
             #expect(try FoodPhoto.decode(Data(contentsOf: url)).width > 150)
         }

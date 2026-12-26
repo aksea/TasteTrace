@@ -5,29 +5,26 @@ final class JournalFlow {
     enum Page: Hashable {
         case journal, calendar, add, daily, summary, goal, analysis(Meal), edit(Meal), breakdown(Meal?)
     }
-    enum Sheet: Identifiable {
-        case demo, photo(Meal)
-        var id: String {
-            switch self {
-            case .demo: "demo"
-            case .photo(let meal): meal.id.uuidString
-            }
-        }
-    }
     var path: [Page] = []
-    var sheet: Sheet?
+    var photo: Meal?
+    var startEdge: Edge = .trailing
+
+    func openFromHome(_ destination: HomeDestination, model: JournalModel, now: Date = .now) {
+        model.day = now
+        startEdge = destination == .today ? .trailing : .leading
+        path = [destination == .today ? .journal : .calendar]
+    }
+
     func push(_ page: Page) { path.append(page) }
     func back() { if !path.isEmpty { path.removeLast() } }
     func journal() { path = [.journal] }
-    func home(_ model: JournalModel) {
-        if model.isDemo { model.exitDemo() }
-        path = []
-    }
+    func home() { path = [] }
 }
 
 struct JournalScreen: View {
     @ViewState private var model: JournalModel
     @ViewState private var flow: JournalFlow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @ViewState private var lastDay = Date.now
 
@@ -38,43 +35,23 @@ struct JournalScreen: View {
 
     var body: some View {
         @Bindable var route = flow
-        Group {
-            #if os(iOS)
-            NavigationStack(path: $route.path) {
-                Home()
-                    .navigationDestination(for: JournalFlow.Page.self) { page in
-                        screen(page).navigationBarBackButtonHidden().toolbar(.hidden, for: .navigationBar)
-                    }
-                    .toolbar(.hidden, for: .navigationBar)
-            }
-            #else
-            if let page = flow.path.last {
-                screen(page)
-                    .background {
-                        switch page {
-                        case .add, .edit: EmptyView()
-                        default:
-                            Button("返回") {
-                                if page == .journal { flow.home(model) } else { flow.back() }
-                            }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
-                        }
-                    }
+        ZStack {
+            if let first = flow.path.first {
+                pages(first)
+                    .transition(reduceMotion ? .opacity : .move(edge: flow.startEdge))
             } else {
-                Home()
+                Home(today: lastDay)
+                    .transition(reduceMotion ? .opacity : .move(edge: flow.startEdge == .leading ? .trailing : .leading))
             }
-            #endif
         }
-        .sheet(item: $route.sheet) { item in
-            Group {
-                switch item {
-                case .demo: DemoPanel(model: model)
-                case .photo(let meal): DetailPanel(meal: meal, model: model)
-                }
-            }
-            #if os(macOS)
-            .frame(width: 380, height: 620)
-            #endif
-            .journalStyle()
+        .clipped()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: flow.path.isEmpty)
+        .sheet(item: $route.photo) { meal in
+            DetailPanel(meal: meal, model: model)
+                #if os(macOS)
+                .frame(width: 380, height: 620)
+                #endif
+                .journalStyle()
         }
         .environment(model).environment(flow)
         .journalStyle()
@@ -83,6 +60,33 @@ struct JournalScreen: View {
         } message: { Text(model.problem ?? "") }
         .onChange(of: phase) { if phase == .active { refreshDay() } }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshDay() }
+    }
+
+    // Swipe destinations are siblings of Home. Deeper iPhone screens use native pushes.
+    @ViewBuilder private func pages(_ first: JournalFlow.Page) -> some View {
+        #if os(iOS)
+        let detailPath = Binding<[JournalFlow.Page]>(
+            get: { Array(flow.path.dropFirst()) },
+            set: { if flow.path.first == first { flow.path = [first] + $0 } }
+        )
+        NavigationStack(path: detailPath) {
+            screen(first)
+                .navigationDestination(for: JournalFlow.Page.self) { page in
+                    screen(page).navigationBarBackButtonHidden().toolbar(.hidden, for: .navigationBar)
+                }
+                .toolbar(.hidden, for: .navigationBar)
+        }.id(first)
+        #else
+        let page = flow.path.last ?? first
+        screen(page).background {
+            switch page {
+            case .add, .edit, .analysis, .calendar, .journal: EmptyView()
+            default:
+                Button("返回") { flow.back() }
+                    .keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
+            }
+        }
+        #endif
     }
 
     @ViewBuilder private func screen(_ page: JournalFlow.Page) -> some View {
@@ -94,7 +98,13 @@ struct JournalScreen: View {
         case .summary: GoalSummary()
         case .goal: GoalEditor(value: model.goal)
         case .analysis(let meal): AnalysisPanel(meal: meal)
-        case .edit(let meal): FoodEditor(meal: meal, foods: model.intake(meal).foods)
+        case .edit(let meal):
+            FoodEditor(foods: model.intake(meal).foods, cancel: flow.back) { foods in
+                do {
+                    try model.saveFoods(foods, for: meal)
+                    flow.back()
+                } catch { model.problem = error.localizedDescription }
+            }
         case .breakdown(let meal): Breakdown(meal: meal)
         }
     }
@@ -109,10 +119,11 @@ struct JournalDay: View {
     @Environment(JournalModel.self) private var model
     @Environment(JournalFlow.self) private var flow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var menuOpen = false
     private var today: Bool { Calendar.current.isDateInToday(model.day) }
 
     var body: some View {
-        let entries = model.visibleMeals.on(model.day)
+        let entries = model.meals.on(model.day)
         VStack(spacing: 0) {
             header
             dateBar.padding(.top, 16).padding(.bottom, 24)
@@ -140,36 +151,62 @@ struct JournalDay: View {
             step(delta.width < 0 ? 1 : -1)
         })
         .pageLayout()
+        .allowsHitTesting(!menuOpen)
+        .accessibilityHidden(menuOpen)
+        .overlay {
+            if menuOpen {
+                Color.black.opacity(0.12).ignoresSafeArea()
+                    .onTapGesture { menuOpen = false }
+                    .accessibilityLabel("关闭菜单")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { menuOpen = false }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if menuOpen {
+                VStack(alignment: .leading, spacing: 10) {
+                    menuItem("补记一餐", .add)
+                    menuItem(today ? "今日热量" : "当日热量", .daily)
+                    menuItem("目标汇总", .summary)
+                }
+                .padding(12).frame(maxWidth: 205).card(16)
+                .padding(.top, 46).frame(maxWidth: .infinity, alignment: .trailing)
+                .pageInsets()
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
+            }
+        }
+        .background {
+            Button("返回") {
+                if menuOpen { menuOpen = false } else { flow.home() }
+            }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: menuOpen)
+    }
+
+    private func menuItem(_ title: String, _ page: JournalFlow.Page) -> some View {
+        Button {
+            menuOpen = false
+            flow.push(page)
+        } label: {
+            Text(title).tasteFont(14, .medium).foregroundStyle(Palette.green)
+                .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(Palette.row, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }
     }
 
     private var header: some View {
         HStack(spacing: 12) {
-            if model.isDemo {
-                Button { model.exitDemo() } label: {
-                    Label("退出演示", systemImage: "chevron.left").tasteFont(15, .medium)
-                }
-                Spacer()
-                Button { flow.sheet = .demo } label: {
-                    Label("模拟拍摄", systemImage: "play.fill").tasteFont(14, .semibold)
-                        .padding(.horizontal, 14).frame(minHeight: 34).background(Palette.light, in: Capsule())
-                }
-            } else {
-                Text("TasteTrace").tasteFont(22, .heavy)
-                Spacer(minLength: 4)
-                Button { flow.home(model) } label: { Label("主页", systemImage: "chevron.left").tasteFont(13, .medium) }
-                Menu {
-                    Button { flow.push(.add) } label: { Label("补记一餐", systemImage: "plus") }
-                    Button { flow.push(.daily) } label: { Label(today ? "今日热量" : "当日热量", systemImage: "chart.pie") }
-                    Button { flow.push(.summary) } label: { Label("目标汇总", systemImage: "chart.bar") }
-                    Divider()
-                    Button { model.enterDemo() } label: { Label("进入演示日志", systemImage: "play.circle") }
-                } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 22, weight: .bold)).foregroundStyle(Palette.ink)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                .fixedSize().accessibilityLabel("更多操作")
+            Text("TasteTrace").tasteFont(22, .heavy)
+            Spacer(minLength: 4)
+            Button { flow.home() } label: {
+                Label("主页", systemImage: "chevron.left").tasteFont(13, .medium)
+                    .frame(minHeight: 44).contentShape(Rectangle())
             }
+            Button { menuOpen = true } label: {
+                Image(systemName: "ellipsis").font(.system(size: 22, weight: .bold)).foregroundStyle(Palette.ink)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("更多操作")
         }.lineLimit(1).minimumScaleFactor(0.7).frame(minHeight: 44).foregroundStyle(Palette.green)
     }
 
@@ -183,7 +220,7 @@ struct JournalDay: View {
             }.accessibilityLabel("选择日期，" + model.day.dayLabel)
             Spacer(minLength: 2)
             dayButton(-1)
-            dayButton(1).disabled(today && !model.isDemo)
+            dayButton(1).disabled(today)
         }
     }
 
@@ -197,20 +234,20 @@ struct JournalDay: View {
 
     private func step(_ count: Int) {
         guard let date = Calendar.current.date(byAdding: .day, value: count, to: model.day),
-              model.isDemo || Calendar.current.startOfDay(for: date) <= Date.now else { return }
+              Calendar.current.startOfDay(for: date) <= Date.now else { return }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { model.day = date }
     }
 
     private var addButton: some View {
         Button {
-            if model.isDemo { flow.sheet = .demo } else { flow.push(.add) }
+            flow.push(.add)
         } label: {
-            Label(model.isDemo ? "模拟拍摄" : "补记一餐", systemImage: model.isDemo ? "play.fill" : "plus")
+            Label("补记一餐", systemImage: "plus")
         }.buttonStyle(FilledAction())
     }
 
     private var shortcuts: some View {
-        let empty = model.visibleMeals.on(model.day).isEmpty
+        let empty = model.meals.on(model.day).isEmpty
         let layout = empty ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 16))
         return layout {
             Button { flow.push(.daily) } label: {
@@ -235,15 +272,11 @@ struct JournalDay: View {
                             .background(Palette.light, in: Circle()).accessibilityHidden(true)
                         Text(today ? "今天还没有记录" : "这一天没有记录")
                             .tasteFont(20, .bold).padding(.top, 4)
-                        Text(model.isDemo ? "点「模拟拍摄」体验自动记录。" :
-                                (today ? "还不能用眼镜自动记录，可以先选一张照片。" : "可以补记一餐，或选择其他日期。"))
+                        Text(today ? "选一张照片，记下今天吃了什么。" : "可以补记一餐，或选择其他日期。")
                             .tasteFont(14).foregroundStyle(Palette.muted)
                         addButton.frame(maxWidth: 148).padding(.top, 6)
                         if !today {
                             Button("回到今天") { model.day = .now }
-                                .frame(minHeight: 44).tasteFont(14, .medium).foregroundStyle(Palette.green)
-                        } else if let recent = model.visibleMeals.max(by: { $0.date < $1.date }) {
-                            Button("最近记录 · " + recent.date.dayLabel) { model.day = recent.date }
                                 .frame(minHeight: 44).tasteFont(14, .medium).foregroundStyle(Palette.green)
                         }
                     }.multilineTextAlignment(.center)

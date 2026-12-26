@@ -1,5 +1,10 @@
 import Foundation
 
+/// Proposals are reviewed locally before they can affect totals.
+protocol MealAnalyzing: Sendable {
+    func foods(for meal: Meal) async throws -> [Food]
+}
+
 enum FoodGroup: String, Codable, CaseIterable, Identifiable {
     case carbs = "碳水", protein = "蛋白质", vegetables = "蔬菜"
     var id: Self { self }
@@ -11,19 +16,6 @@ struct Food: Identifiable, Equatable, Codable {
     var group: FoodGroup
     var grams: Int?
     var kcal: Int?
-
-    // Only the two bundled examples get sample values, never a personal photo.
-    static func example(at date: Date) -> [Food] {
-        if Calendar.current.component(.hour, from: date) < 15 {
-            return [Food(name: "米饭", group: .carbs, grams: 150, kcal: 200),
-                    Food(name: "番茄炒蛋", group: .protein, grams: 150, kcal: 160),
-                    Food(name: "鸡肉", group: .protein, grams: 60, kcal: 80),
-                    Food(name: "青菜", group: .vegetables, grams: 100, kcal: 40)]
-        }
-        return [Food(name: "米饭", group: .carbs, grams: 180, kcal: 240),
-                Food(name: "鸡蛋", group: .protein, grams: 90, kcal: 130),
-                Food(name: "时蔬", group: .vegetables, grams: 160, kcal: 60)]
-    }
 }
 
 struct Intake {
@@ -68,7 +60,7 @@ extension LocalJournal {
         if FileManager.default.fileExists(atPath: url.path) {
             return try JSONDecoder().decode([Food].self, from: Data(contentsOf: url))
         }
-        return meal.origin == .example ? Food.example(at: meal.date) : []
+        return []
     }
 
     func saveFoods(_ foods: [Food], for meal: Meal) throws {
@@ -87,12 +79,12 @@ extension LocalJournal {
         }
     }
 
-    func goalURL(demo: Bool) -> URL {
-        folder.appending(path: demo ? "demo-goal.json" : "goal.json")
+    var goalURL: URL {
+        folder.appending(path: "goal.json")
     }
 
-    func readGoal(demo: Bool) throws -> Int? {
-        let url = goalURL(demo: demo)
+    func readGoal() throws -> Int? {
+        let url = goalURL
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let value = try JSONDecoder().decode(Int.self, from: Data(contentsOf: url))
         guard (1...99999).contains(value) else { throw CocoaError(.fileReadCorruptFile) }
@@ -101,13 +93,13 @@ extension LocalJournal {
 }
 
 extension JournalModel {
-    var goal: Int { goals[isDemo] ?? 1800 }
-    var usesExampleGoal: Bool { goals[isDemo] == nil }
+    var goal: Int { dailyGoal ?? 1800 }
+    var usesDefaultGoal: Bool { dailyGoal == nil }
 
     func saveGoal(_ value: Int) throws {
         guard (1...99999).contains(value) else { throw CocoaError(.validationNumberTooLarge) }
-        try JSONEncoder().encode(value).write(to: store.goalURL(demo: isDemo), options: .atomic)
-        goals[isDemo] = value
+        try JSONEncoder().encode(value).write(to: store.goalURL, options: .atomic)
+        dailyGoal = value
     }
 
     func saveFoods(_ foods: [Food], for meal: Meal) throws {
@@ -118,7 +110,7 @@ extension JournalModel {
     func intake(_ meal: Meal) -> Intake { Intake(foods: items[meal.id] ?? []) }
 
     func history(ending end: Date, count: Int, calendar: Calendar = .current) -> History {
-        let grouped = Dictionary(grouping: visibleMeals) { calendar.startOfDay(for: $0.date) }
+        let grouped = Dictionary(grouping: meals) { calendar.startOfDay(for: $0.date) }
         let days = (0..<count).reversed().compactMap { offset -> DayTotal? in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: end)) else { return nil }
             let entries = grouped[day] ?? []
