@@ -30,7 +30,8 @@ struct ImportPanel: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            PanelHeading(title: before != nil && after == nil ? "补记一餐 · 已选照片" : "补记一餐") {
+            let title = date.mealActionTitle
+            PanelHeading(title: before != nil && after == nil ? title + " · 已选照片" : title) {
                 if before == nil { flow.back() } else { discard = true }
             }
             ScrollView {
@@ -81,7 +82,7 @@ struct ImportPanel: View {
             }
         }
         .pageLayout()
-        .alert("放弃这次补记？", isPresented: $discard) {
+        .alert("放弃这次记录？", isPresented: $discard) {
             Button("放弃", role: .destructive) { flow.back() }
             Button("继续编辑", role: .cancel) {}
         }

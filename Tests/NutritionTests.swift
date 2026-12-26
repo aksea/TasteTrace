@@ -75,6 +75,18 @@ struct NutritionTests {
         #expect(JournalModel(store: store).goal == 2000)
     }
 
+    @Test func amountsShowOnlyEnteredValues() {
+        var food = Food(name: "米饭", group: .carbs)
+        #expect(food.amountText.isEmpty)
+        food.grams = 150
+        #expect(food.amountText == "150g")
+        food.kcal = 200
+        #expect(food.amountText == "150g · 200 kcal")
+        food.grams = nil
+        food.kcal = 0
+        #expect(food.amountText == "0 kcal")
+    }
+
     @Test func reviewDoesNotPersistUntilConfirmed() throws {
         defer { cleanup() }
         let model = JournalModel(store: store, today: day)

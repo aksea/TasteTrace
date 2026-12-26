@@ -23,7 +23,8 @@ struct Home: View {
         GeometryReader { proxy in
             let size = proxy.size
             if size.width > 0 && size.height > 0 {
-                StickerStage(size: size, stickers: stickers, reduceMotion: reduceMotion, open: open)
+                StickerStage(size: size, stickers: stickers, reduceMotion: reduceMotion,
+                             showHints: flow.showsHomeHints, open: open)
                     .id(size.width).id(size.height).id(stickers).id(reduceMotion)
             }
         }
@@ -43,8 +44,9 @@ struct Home: View {
         .accessibilityAction(named: "过往日历") { open(.calendar) }
     }
 
-    private func open(_ destination: HomeDestination) {
-        flow.openFromHome(destination, model: model)
+    private func open(_ destination: HomeDestination, swiped: Bool = false) {
+        guard flow.path.isEmpty else { return }
+        flow.openFromHome(destination, model: model, swiped: swiped)
     }
 }
 
@@ -65,11 +67,16 @@ private struct StickerStage: View {
 
     let scale: CGFloat
     let reduceMotion: Bool
-    let open: (HomeDestination) -> Void
+    let showHints: Bool
+    let open: (HomeDestination, Bool) -> Void
+    @ViewState private var revealCount = 0
+    @ViewState private var temporarilyVisible = false
     @ViewState private var pile: StickerPile
     @GestureState private var touch: Touch?
 
-    init(size: CGSize, stickers: [FoodSticker], reduceMotion: Bool, open: @escaping (HomeDestination) -> Void) {
+    init(size: CGSize, stickers: [FoodSticker], reduceMotion: Bool,
+         showHints: Bool, open: @escaping (HomeDestination, Bool) -> Void) {
+        self.showHints = showHints
         self.reduceMotion = reduceMotion
         self.open = open
         let scale = min(size.width / 410, size.height / 540)
@@ -83,6 +90,27 @@ private struct StickerStage: View {
     private var grabbed: Bool {
         if case .sticker = touch { return true }
         return false
+    }
+
+    private var hintsVisible: Bool {
+        let landed = reduceMotion || pile.elapsed >= 2.1
+        return !grabbed && (temporarilyVisible || (showHints && landed))
+    }
+
+    private func hint(_ title: String, _ destination: HomeDestination) -> some View {
+        let left = destination == .calendar
+        let radius: CGFloat = 20
+        return Button { open(destination, false) } label: {
+            Text(title).tasteFont(13, .medium).tracking(1)
+                .foregroundStyle(Color(rgb: 0x49654F))
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .padding(left ? .trailing : .leading, 4)
+                .frame(minWidth: 62, minHeight: 32)
+                .background(Color(rgb: 0xEAF0E7), in: UnevenRoundedRectangle(
+                    topLeadingRadius: left ? 0 : radius, bottomLeadingRadius: left ? 0 : radius,
+                    bottomTrailingRadius: left ? radius : 0, topTrailingRadius: left ? radius : 0))
+                .frame(minHeight: 48).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     var body: some View {
@@ -99,7 +127,29 @@ private struct StickerStage: View {
             }
         }
         .clipped().contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 6).updating($touch) { value, state, _ in
+        .onTapGesture { location in
+            guard pile.hit(point(location)) == nil else { return }
+            revealCount += 1
+        }
+        .task(id: revealCount) {
+            guard revealCount > 0 else { return }
+            temporarilyVisible = true
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            temporarilyVisible = false
+        }
+        .overlay {
+            let width = pile.size.width * scale, height = pile.size.height * scale
+            HStack(spacing: 0) {
+                hint("日历", .calendar)
+                Spacer()
+                hint("今日", .today)
+            }
+            .position(x: width / 2, y: min(height / 2, height - 348 * scale))
+            .opacity(hintsVisible ? 1 : 0)
+            .allowsHitTesting(hintsVisible)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: hintsVisible)
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 6).updating($touch) { value, state, _ in
             if state == nil {
                 // Horizontal swipes work even if the user's finger lands on a sticker.
                 let delta = value.translation
@@ -114,7 +164,7 @@ private struct StickerStage: View {
             }
         }.onEnded { value in
             guard !grabbed, let destination = HomeDestination(swipe: value.translation) else { return }
-            open(destination)
+            open(destination, true)
         })
         .task(id: grabbed) {
             guard !reduceMotion else { return }

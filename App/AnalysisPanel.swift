@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension Food {
+    var amountText: String {
+        [grams.map { "\($0)g" }, kcal.map { "\($0) kcal" }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 /// The editor works on a copy. Only the analysis confirmation changes the journal.
 struct MealReview {
     let meal: Meal
@@ -45,9 +52,6 @@ struct AnalysisPanel: View {
                 }.accessibilityLabel("返回").keyboardShortcut(.cancelAction)
                 Text("餐食分析").tasteFont(23, .bold).foregroundStyle(Palette.ink)
                 Spacer()
-                Button { leave() } label: {
-                    Text("完成").tasteFont(15, .semibold).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }
             }.foregroundStyle(Palette.green)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -70,21 +74,26 @@ struct AnalysisPanel: View {
                     if recognizing {
                         ProgressView("正在识别食物…").frame(maxWidth: .infinity, minHeight: 90)
                     } else if foods.isEmpty {
-                        Text(recognitionNote ?? "这餐还没有食物明细。点「编辑」对照照片填写名称和分类。")
+                        Text(recognitionNote ?? "点「编辑」添加食物。")
                             .tasteFont(14).foregroundStyle(Palette.muted).padding(20)
                             .frame(maxWidth: .infinity, alignment: .leading).card(16, shadow: false)
                     } else {
                         VStack(spacing: 0) {
                             ForEach(foods) { item in
                                 HStack(spacing: 12) {
-                                    Text(item.name).tasteFont(16, .semibold).frame(maxWidth: .infinity, alignment: .leading)
-                                    Text(item.group.rawValue).tasteFont(13).foregroundStyle(Palette.muted)
-                                        .frame(width: 100, alignment: .leading)
-                                }.frame(minHeight: 42)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.name).tasteFont(16, .semibold)
+                                        Text(item.group.rawValue).tasteFont(12).foregroundStyle(Palette.muted)
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                    if !item.amountText.isEmpty {
+                                        Text(item.amountText).tasteFont(13, .medium).monospacedDigit()
+                                            .multilineTextAlignment(.trailing).foregroundStyle(Palette.muted)
+                                    }
+                                }.padding(.vertical, 8).accessibilityElement(children: .combine)
                                 if item.id != foods.last?.id { Divider() }
                             }
                         }.padding(.horizontal, 18).padding(.vertical, 10).card(16, shadow: false)
-                        Text("请核对食物名称与分类。实际份量和热量以你确认的信息为准。")
+                        Text("请核对食物、份量和热量。")
                             .tasteFont(13).foregroundStyle(Palette.muted).padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
@@ -147,13 +156,20 @@ struct FoodEditor: View {
         }
 
         var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-        var valid: Bool {
-            (grams.isEmpty || (1...99999).contains(Int(grams) ?? -1)) &&
-            (kcal.isEmpty || (0...99999).contains(Int(kcal) ?? -1))
+        var gramsText: String { grams.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var kcalText: String { kcal.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var error: String? {
+            if !gramsText.isEmpty && !(1...99999).contains(Int(gramsText) ?? -1) { return "份量需为 1–99999 的整数" }
+            if !kcalText.isEmpty && !(0...99999).contains(Int(kcalText) ?? -1) { return "热量需为 0–99999 的整数" }
+            return nil
         }
         var food: Food? {
-            guard !title.isEmpty, valid else { return nil }
-            return Food(id: id, name: title, group: group, grams: Int(grams), kcal: Int(kcal))
+            guard !title.isEmpty, error == nil else { return nil }
+            return Food(id: id, name: title, group: group, grams: Int(gramsText), kcal: Int(kcalText))
+        }
+        var disclosure: String {
+            guard let text = food?.amountText, !text.isEmpty else { return "份量与热量" }
+            return text
         }
     }
 
@@ -161,6 +177,10 @@ struct FoodEditor: View {
     let complete: ([Food]) -> Void
     @ViewState private var rows: [Draft]
     @FocusState private var focus: UUID?
+    private enum AmountField: Hashable {
+        case grams(UUID), kcal(UUID)
+    }
+    @FocusState private var editingAmount: AmountField?
 
     init(foods: [Food], cancel: @escaping () -> Void, complete: @escaping ([Food]) -> Void) {
         self.cancel = cancel
@@ -170,7 +190,7 @@ struct FoodEditor: View {
 
     var body: some View {
         let result = rows.compactMap(\.food)
-        let valid = rows.allSatisfy { $0.title.isEmpty || $0.valid }
+        let valid = rows.allSatisfy { $0.title.isEmpty || $0.error == nil }
         VStack(spacing: 20) {
             HStack {
                 Button("取消", action: cancel).keyboardShortcut(.cancelAction)
@@ -186,50 +206,15 @@ struct FoodEditor: View {
                         Text("核对食物名称与分类").tasteFont(14).foregroundStyle(Palette.muted)
                         VStack(spacing: 0) {
                             ForEach($rows) { $row in
-                                VStack(spacing: 8) {
-                                    HStack(spacing: 12) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            TextField("食物名称", text: $row.name)
-                                                .textFieldStyle(.plain).tasteFont(16, .semibold)
-                                                .focused($focus, equals: row.id).submitLabel(.next)
-                                                .onSubmit { next(after: row.id) }
-                                            Button { row.expanded.toggle() } label: {
-                                                HStack(spacing: 4) {
-                                                    Text("份量与热量")
-                                                    Image(systemName: row.expanded ? "chevron.up" : "chevron.down")
-                                                        .font(.system(size: 9))
-                                                }.tasteFont(12).foregroundStyle(Palette.muted).frame(minHeight: 32).contentShape(Rectangle())
-                                            }.accessibilityLabel("编辑 \(row.name) 的份量与热量")
-                                        }
-                                        Menu {
-                                            Picker("食物类别", selection: $row.group) {
-                                                ForEach(FoodGroup.allCases) { category in
-                                                    Text(category.rawValue).tag(category)
-                                                }
-                                            }
-                                        } label: {
-                                            Text(row.group.rawValue).tasteFont(13, .medium)
-                                                .frame(minWidth: 98, minHeight: 34)
-                                                .foregroundStyle(Palette.green).background(Palette.light, in: Capsule())
-                                                .frame(minHeight: 44)
-                                        }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
-                                            .accessibilityLabel("食物类别，" + row.group.rawValue)
-                                    }
-                                    if row.expanded {
-                                        HStack {
-                                            amount("份量", "g", $row.grams)
-                                            amount("热量", "kcal", $row.kcal)
-                                        }
-                                    }
-                                }.padding(.vertical, 12).id(row.id)
-                                if rows.last?.id != row.id { Divider() }
+                                editorRow($row)
+                                Divider()
+                            }
+                            Button { addFood() } label: {
+                                Label("添加食物", systemImage: "plus")
+                                    .tasteFont(14, .medium).foregroundStyle(Palette.green)
+                                    .frame(maxWidth: .infinity, minHeight: 50).contentShape(Rectangle())
                             }
                         }.padding(.horizontal, 18).card(18, shadow: false)
-                        Text(valid ? "按回车换到下一项，清空名称可移除该项。份量和热量可以留空。"
-                                   : "请填写整数。份量应大于零，热量不能为负，数值最多五位。")
-                            .tasteFont(13).foregroundStyle(valid ? Palette.muted : .red).padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
                     }
                 }.onChange(of: focus) {
                     if let focus { scroll.scrollTo(focus) }
@@ -238,20 +223,82 @@ struct FoodEditor: View {
             Button("完成编辑") { complete(result) }
                 .buttonStyle(FilledAction()).disabled(!valid || result.isEmpty)
         }.pageLayout()
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if editingAmount != nil {
+                    Spacer()
+                    Button("完成") { editingAmount = nil }
+                }
+            }
+        }
+        #endif
+    }
+
+    private func editorRow(_ binding: Binding<Draft>) -> some View {
+        let row = binding.wrappedValue
+        return VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField("食物名称", text: binding.name, axis: .vertical)
+                        .lineLimit(1...3).textFieldStyle(.plain).tasteFont(16, .semibold)
+                        .focused($focus, equals: row.id).submitLabel(.next)
+                        .onSubmit { next(after: row.id) }
+                    Button { binding.wrappedValue.expanded.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Text(row.disclosure).monospacedDigit()
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                            Image(systemName: row.expanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9))
+                        }.tasteFont(12).foregroundStyle(Palette.muted).frame(minHeight: 32).contentShape(Rectangle())
+                    }.accessibilityLabel("编辑 \(row.name) 的份量与热量")
+                        .accessibilityValue(row.disclosure)
+                }
+                Menu {
+                    Picker("食物类别", selection: binding.group) {
+                        ForEach(FoodGroup.allCases) { category in
+                            Text(category.rawValue).tag(category)
+                        }
+                    }
+                } label: {
+                    Text(row.group.rawValue).tasteFont(13, .medium)
+                        .frame(minWidth: 98, minHeight: 34)
+                        .foregroundStyle(Palette.green).background(Palette.light, in: Capsule())
+                        .frame(minHeight: 44)
+                }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
+                    .accessibilityLabel("食物类别，" + row.group.rawValue)
+            }
+            if row.expanded {
+                HStack {
+                    amount("份量", "g", binding.grams, .grams(row.id))
+                    amount("热量", "kcal", binding.kcal, .kcal(row.id))
+                }
+            }
+            if !row.title.isEmpty, let error = row.error {
+                Text(error).tasteFont(12).foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.padding(.vertical, 10).id(row.id)
+    }
+
+    private func addFood() {
+        if let last = rows.last, last.title.isEmpty {
+            focus = last.id
+            return
+        }
+        let row = Draft()
+        rows.append(row)
+        focus = row.id
     }
 
     private func next(after id: UUID) {
         guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
-        if i == rows.count - 1 {
-            guard !rows[i].title.isEmpty else { return }
-            rows.append(Draft())
-        }
-        focus = rows[i+1].id
+        if i == rows.count - 1 { addFood() } else { focus = rows[i+1].id }
     }
 
-    private func amount(_ title: String, _ unit: String, _ value: Binding<String>) -> some View {
+    private func amount(_ title: String, _ unit: String, _ value: Binding<String>, _ field: AmountField) -> some View {
         HStack(spacing: 4) {
-            TextField(title, text: value).textFieldStyle(.plain)
+            TextField(title, text: value).textFieldStyle(.plain).focused($editingAmount, equals: field)
                 #if os(iOS)
                 .keyboardType(.numberPad)
                 #endif

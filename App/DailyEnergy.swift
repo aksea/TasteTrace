@@ -58,7 +58,7 @@ struct DailyEnergy: View {
                 Button {
                     flow.push(.add)
                 } label: {
-                    Label("记录一餐", systemImage: "plus")
+                    Label(model.day.mealActionTitle, systemImage: "plus")
                 }.buttonStyle(FilledAction()).padding(.top, 20)
                 HStack {
                     Text(today ? "今天的记录" : "当日记录").tasteFont(18, .bold)

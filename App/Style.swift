@@ -44,6 +44,10 @@ extension Date {
         return "\(year)\(parts.month ?? 0)月\(parts.day ?? 0)日"
     }
 
+    var mealActionTitle: String {
+        Calendar.current.isDateInToday(self) ? "记录一餐" : "补记一餐"
+    }
+
     var mealName: String {
         switch Calendar.current.component(.hour, from: self) {
         case 5..<11: "早餐"

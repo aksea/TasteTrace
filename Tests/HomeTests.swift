@@ -26,6 +26,38 @@ struct HomeTests {
         #expect(HomeDestination(swipe: CGSize(width: 70, height: 115)) == nil)
     }
 
+    @Test func hintsCountOnlySuccessfulSwipesAndStayIsolatedFromPreview() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let suite = "TasteTrace.Tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let model = JournalModel(store: LocalJournal(folder: directory))
+        let flow = JournalFlow(hintDefaults: defaults)
+        for target in [HomeDestination.calendar, .today] {
+            flow.openFromHome(target, model: model)
+            #expect(flow.path == [target == .today ? .journal : .calendar])
+            flow.home()
+        }
+        flow.openFromHome(.today, model: model, swiped: true)
+        #expect(flow.showsHomeHints)
+        let relaunch = JournalFlow(hintDefaults: defaults)
+        relaunch.openFromHome(.calendar, model: model, swiped: true)
+        #expect(!relaunch.showsHomeHints)
+        #expect(!JournalFlow(hintDefaults: defaults).showsHomeHints)
+        #expect(JournalFlow().showsHomeHints)
+    }
+
+    @Test func dateSpecificRecordingLabels() throws {
+        let now = Date.now
+        let past = try #require(Calendar.current.date(byAdding: .day, value: -1, to: now))
+        #expect(now.mealActionTitle == "记录一餐")
+        #expect(past.mealActionTitle == "补记一餐")
+        #expect(now.dayLabel.contains("月") && now.dayLabel.hasSuffix("日"))
+    }
+
     @Test func matchingUsesNamesAndDeduplicatesIngredients() {
         let foods = [Food(name: "番茄炒蛋", group: .protein), Food(name: "西红柿", group: .vegetables),
                      Food(name: "米饭", group: .carbs), Food(name: "鸡蛋", group: .protein)]

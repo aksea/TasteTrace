@@ -66,7 +66,6 @@ struct CalendarPanel: View {
                     Text("圆环显示食物热量占比，纯绿圈表示已记录照片。")
                         .tasteFont(12).foregroundStyle(Palette.muted).padding(.top, 18)
                     FoodLegend(showBlank: true)
-                    Text("未来日期不可选").tasteFont(12).foregroundStyle(Palette.muted)
                 }.padding(.horizontal, 2)
             }
             HStack(spacing: 16) {
@@ -74,7 +73,7 @@ struct CalendarPanel: View {
                     selected = .now
                     month = calendar.dateInterval(of: .month, for: selected)?.start ?? selected
                 }.tasteFont(16, .medium).foregroundStyle(Palette.green).frame(minWidth: 66, minHeight: 44)
-                Button("查看记录") {
+                Button("查看 " + selected.dayLabel) {
                     model.day = selected
                     flow.journal()
                 }.buttonStyle(FilledAction())

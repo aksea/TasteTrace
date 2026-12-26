@@ -9,7 +9,23 @@ final class JournalFlow {
     var photo: Meal?
     var startEdge: Edge = .trailing
 
-    func openFromHome(_ destination: HomeDestination, model: JournalModel, now: Date = .now) {
+    // Previews and tests keep their own session count. Only the app supplies a defaults store.
+    private static let hintKey = "home.successfulSwipes"
+    private let hintDefaults: UserDefaults?
+    private var swipeCount: Int
+    var showsHomeHints: Bool { swipeCount < 2 }
+
+    init(hintDefaults: UserDefaults? = nil) {
+        self.hintDefaults = hintDefaults
+        swipeCount = hintDefaults?.integer(forKey: Self.hintKey) ?? 0
+    }
+
+    func openFromHome(_ destination: HomeDestination, model: JournalModel,
+                      now: Date = .now, swiped: Bool = false) {
+        if swiped && showsHomeHints {
+            swipeCount += 1
+            hintDefaults?.set(swipeCount, forKey: Self.hintKey)
+        }
         model.day = now
         startEdge = destination == .today ? .trailing : .leading
         path = [destination == .today ? .journal : .calendar]
@@ -28,7 +44,7 @@ struct JournalScreen: View {
     @Environment(\.scenePhase) private var phase
     @ViewState private var lastDay = Date.now
 
-    init(model: JournalModel = JournalModel(), flow: JournalFlow = JournalFlow()) {
+    init(model: JournalModel = JournalModel(), flow: JournalFlow = JournalFlow(hintDefaults: .standard)) {
         _flow = State(initialValue: flow)
         _model = State(initialValue: model)
     }
@@ -165,7 +181,7 @@ struct JournalDay: View {
         .overlay(alignment: .topTrailing) {
             if menuOpen {
                 VStack(alignment: .leading, spacing: 10) {
-                    menuItem("补记一餐", .add)
+                    menuItem(model.day.mealActionTitle, .add)
                     menuItem(today ? "今日热量" : "当日热量", .daily)
                     menuItem("目标汇总", .summary)
                 }
@@ -214,8 +230,11 @@ struct JournalDay: View {
         HStack(spacing: 0) {
             Button { flow.push(.calendar) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(today ? "Today" : "这一天").tasteFont(today ? 33 : 30, .bold)
-                    Text(today ? model.day.shortDate : model.day.dayLabel).tasteFont(15).foregroundStyle(Palette.muted)
+                    Text(today ? "今天" : "这一天").tasteFont(today ? 33 : 30, .bold)
+                    HStack(spacing: 5) {
+                        Text(model.day.dayLabel).tasteFont(15)
+                        Image(systemName: "chevron.down").tasteFont(11, .medium)
+                    }.foregroundStyle(Palette.muted)
                 }.lineLimit(1).minimumScaleFactor(0.64).frame(minHeight: 48).contentShape(Rectangle())
             }.accessibilityLabel("选择日期，" + model.day.dayLabel)
             Spacer(minLength: 2)
@@ -242,7 +261,7 @@ struct JournalDay: View {
         Button {
             flow.push(.add)
         } label: {
-            Label("补记一餐", systemImage: "plus")
+            Label(model.day.mealActionTitle, systemImage: "plus")
         }.buttonStyle(FilledAction())
     }
 
