@@ -20,7 +20,7 @@ stage="$(mktemp -d "$PWD/.build/mac.XXXXXX")"
 app="$stage/$target.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 swiftc -swift-version 6 -parse-as-library -O -module-name TasteTrace "${sources[@]}" -o "$app/MacOS/$target"
-cp App/Stickers/*.png "$app/Resources/"
+cp App/Stickers/*.png Assets.xcassets/AppIcon.appiconset/TasteTrace.png "$app/Resources/"
 if [ "$target" = TasteTrace-Mobile ]; then
     cp Tests/Samples/*.jpg "$app/Resources/"
 fi

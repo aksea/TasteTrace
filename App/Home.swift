@@ -50,6 +50,33 @@ struct Home: View {
     }
 }
 
+private struct HomeEmblem: View {
+    private static let image: CGImage? = {
+        guard let url = Bundle.tasteResources.url(forResource: "TasteTrace", withExtension: "png"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? FoodPhoto.decode(data, limit: 320)
+    }()
+
+    let size: CGSize
+
+    var body: some View {
+        if let image = Self.image {
+            let side = min(96, size.width * 0.21, size.height * 0.124)
+            Image(decorative: image, scale: 3)
+                .resizable()
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: side * 0.225, style: .continuous))
+                .padding(side * 0.05)
+                .background(.white, in: RoundedRectangle(cornerRadius: side * 0.27, style: .continuous))
+                .shadow(color: Color(rgb: 0x693E22).opacity(0.12), radius: 7, y: 4)
+                .rotationEffect(.degrees(-6))
+                .position(x: size.width / 2, y: size.height * 0.28)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 private struct StickerStage: View {
     private static let images: [FoodSticker: CGImage] = Dictionary(uniqueKeysWithValues:
         FoodSticker.allCases.compactMap { sticker -> (FoodSticker, CGImage)? in
@@ -116,6 +143,7 @@ private struct StickerStage: View {
     var body: some View {
         ZStack {
             Home.paper
+            HomeEmblem(size: CGSize(width: pile.size.width * scale, height: pile.size.height * scale))
             ForEach(pile.bodies, id: \.sticker) { body in
                 if pile.elapsed >= body.spawn, let image = Self.images[body.sticker] {
                     let width = body.extent * 2 * scale

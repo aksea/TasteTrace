@@ -5,7 +5,10 @@ let package = Package(
     name: "TasteTrace",
     platforms: [.macOS(.v14), .iOS(.v17)],
     targets: [
-        .executableTarget(name: "TasteTrace", path: "App", resources: [.process("Stickers")]),
+        .executableTarget(name: "TasteTrace", path: "App", resources: [
+            .process("Stickers"),
+            .copy("../Assets.xcassets/AppIcon.appiconset/TasteTrace.png")
+        ]),
         .testTarget(name: "TasteTraceTests", dependencies: ["TasteTrace"], path: "Tests", resources: [.process("Samples")])
     ]
 )

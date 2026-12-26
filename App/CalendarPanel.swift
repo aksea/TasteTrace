@@ -96,10 +96,10 @@ struct CalendarPanel: View {
                 let chosen = calendar.isDate(day.date, inSameDayAs: selected)
                 Button { selected = day.date } label: {
                     ZStack {
-                        Circle().fill(chosen ? Palette.light : .clear)
+                        if chosen { Circle().fill(Palette.green).padding(4.5) }
                         FoodRing(intake: day.intake, recorded: day.mealCount > 0)
                         Text(String(calendar.component(.day, from: day.date)))
-                            .tasteFont(15, chosen ? .bold : .regular).foregroundStyle(chosen ? Palette.green : Palette.ink)
+                            .tasteFont(15, chosen ? .bold : .regular).foregroundStyle(chosen ? .white : Palette.ink)
                     }.frame(width: 36, height: 36)
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }.disabled(future).opacity(future ? 0.48 : 1)

@@ -146,6 +146,12 @@ struct NutritionTests {
         #expect(model.meals.isEmpty)
     }
 
+    @Test func homeBrandUsesOriginalIcon() throws {
+        let url = try #require(Bundle.tasteResources.url(forResource: "TasteTrace", withExtension: "png"))
+        let image = try FoodPhoto.decode(Data(contentsOf: url), limit: 320)
+        #expect(image.width == 320 && image.height == 320)
+    }
+
     @Test func homeAssetsIncluded() throws {
         for sticker in FoodSticker.allCases {
             let name = sticker.rawValue

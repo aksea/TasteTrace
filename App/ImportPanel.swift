@@ -56,8 +56,15 @@ struct ImportPanel: View {
                             }.frame(maxWidth: .infinity, minHeight: 190).card(16, shadow: false)
                         }
                     } else {
-                        Text("选择一张眼镜或手机拍摄的照片").tasteFont(15).multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity, minHeight: 190).card()
+                        VStack(spacing: 18) {
+                            Image(systemName: "photo.on.rectangle.angled")
+                                .symbolRenderingMode(.hierarchical).foregroundStyle(Palette.green)
+                                .font(.system(size: 30, weight: .regular))
+                                .frame(width: 76, height: 76)
+                                .background(Palette.light, in: Circle()).accessibilityHidden(true)
+                            Text("选择一张眼镜或手机拍摄的照片").tasteFont(15, .medium)
+                                .multilineTextAlignment(.center)
+                        }.padding(16).frame(maxWidth: .infinity, minHeight: 190).card()
                         HStack(spacing: 10) {
                             Button { choose(after: false, album: true) } label: { Text("从相册选择").softAction() }
                             Button { choose(after: false, album: false) } label: { Text("从文件选择").softAction() }
