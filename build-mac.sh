@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 app="TasteTrace.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 swiftc -swift-version 6 -parse-as-library -O -module-name TasteTrace App/*.swift -o "$app/MacOS/TasteTrace"
-cp App/Samples/*.jpg "$app/Resources/"
+cp App/Samples/*.jpg App/Stickers/*.png "$app/Resources/"
 # The standalone Command Line Tools can use the precompiled fallback.
 cp Design/AppIcon.icns "$app/Resources/"
 if xcrun --find actool >/dev/null 2>&1; then

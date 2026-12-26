@@ -6,7 +6,7 @@ struct TasteTraceApp: App {
         #if os(macOS)
         Window("TasteTrace", id: "journal") {
             JournalScreen().preferredColorScheme(.light)
-                .frame(minWidth: 360, maxWidth: 600, minHeight: 540)
+                .frame(minWidth: 320, maxWidth: 800, minHeight: 480)
         }
         .defaultSize(width: 410, height: 848)
         .windowResizability(.contentSize)
@@ -20,6 +20,8 @@ struct TasteTraceApp: App {
 final class JournalModel {
     var day: Date
     var meals: [Meal] = []
+    var items: [UUID: [Food]] = [:]
+    var goals: [Bool: Int] = [:]
     private var personalDay: Date?
     var isDemo: Bool { personalDay != nil }
     var visibleMeals: [Meal] {
@@ -55,6 +57,14 @@ final class JournalModel {
                 try Sample.examples(on: today)
             }
             meals = try store.load()
+            for meal in meals {
+                do { items[meal.id] = try store.readFoods(for: meal) }
+                catch { problem = "部分食物明细无法读取，原始照片仍可查看。" }
+            }
+            for demo in [false, true] {
+                do { goals[demo] = try store.readGoal(demo: demo) }
+                catch { problem = "无法读取每日目标，请重新设置。" }
+            }
         } catch { problem = error.localizedDescription }
     }
 
@@ -66,6 +76,7 @@ final class JournalModel {
     func delete(_ meal: Meal) {
         do {
             try store.delete(meal)
+            items.removeValue(forKey: meal.id)
             meals.removeAll { $0.id == meal.id }
         } catch { problem = error.localizedDescription }
     }

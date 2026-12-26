@@ -67,6 +67,9 @@ struct LocalJournal: Journal {
         guard meal.url.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path else {
             throw CocoaError(.fileWriteNoPermission)
         }
+        for url in [afterURL(meal), foodURL(meal)] where files.fileExists(atPath: url.path) {
+            try files.removeItem(at: url)
+        }
         try files.removeItem(at: meal.url)
     }
 }

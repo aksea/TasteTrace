@@ -3,70 +3,98 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 struct ImportPanel: View {
+    struct Picture {
+        let image: CGImage
+        let jpeg: Data
+    }
+
     let model: JournalModel
-    @Environment(\.dismiss) private var dismiss
+    @Environment(JournalFlow.self) private var flow
     @ViewState private var selection: PhotosPickerItem?
     @ViewState private var files = false
+    @ViewState private var photos = false
+    @ViewState private var editingAfter = false
     @ViewState private var date: Date
-    @ViewState private var image: CGImage?
-    @ViewState private var jpeg: Data?
+    @ViewState private var before: Picture?
+    @ViewState private var after: Picture?
     @ViewState private var hasDate = false
     @ViewState private var loading = false
     @ViewState private var errorText: String?
+    @ViewState private var editingTime = false
+    @ViewState private var discard = false
 
     init(model: JournalModel) {
         self.model = model
-        _date = State(initialValue: model.day)
+        _date = State(initialValue: min(model.day, .now))
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            PanelHeading(title: "补记一餐")
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let image {
-                        Image(decorative: image, scale: 1).resizable().scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 285)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                    } else {
-                        VStack(spacing: 12) {
-                            if loading {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "photo.on.rectangle.angled")
-                                    .font(.system(size: 38, weight: .light)).foregroundStyle(Palette.spice)
-                                Text("选择一张眼镜或手机拍摄的照片").font(.system(size: 15))
-                            }
-                        }.frame(maxWidth: .infinity, minHeight: 190)
-                            .background(Palette.peach, in: RoundedRectangle(cornerRadius: 18))
-                    }
-                    HStack(spacing: 10) {
-                        PhotosPicker(selection: $selection, matching: .images, preferredItemEncoding: .current) {
-                            sourceLabel("从相册选择", icon: "photo")
-                        }
-                        Button { files = true } label: { sourceLabel("从文件选择", icon: "folder") }
-                    }.buttonStyle(.plain).disabled(loading)
-                    if let errorText { Text(errorText).foregroundStyle(.red).font(.system(size: 14)) }
-                    if image != nil {
-                        DatePicker("拍摄时间", selection: $date, in: ...Date.now).font(.system(size: 14))
-                        Text(hasDate ? "已读取拍摄时间，可手动调整。" : "未读取到拍摄时间，请确认日期和时间。")
-                            .font(.system(size: 13)).foregroundStyle(Palette.muted)
-                    }
-                    Divider()
-                    Label("仅在本机保存副本，原图保持不变。", systemImage: "lock")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
-                }.padding(.horizontal, 20)
+        VStack(spacing: 18) {
+            PanelHeading(title: before != nil && after == nil ? "补记一餐 · 已选照片" : "补记一餐") {
+                if before == nil { flow.back() } else { discard = true }
             }
-            if let jpeg {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let before {
+                        preview(before, isAfter: false)
+                        Button { editingTime = true } label: {
+                            ViewThatFits(in: .horizontal) {
+                                HStack { timeLabel; Spacer(); timeValue }
+                                VStack(alignment: .leading) { timeLabel; timeValue }
+                            }.contentShape(Rectangle())
+                        }
+                        if let after {
+                            preview(after, isAfter: true)
+                            Text("餐后照片已添加").tasteFont(13).foregroundStyle(Palette.muted)
+                        } else {
+                            VStack(spacing: 14) {
+                                Text("餐后").tasteFont(23, .bold)
+                                sourceMenu(isAfter: true) {
+                                    Label("点击添加", systemImage: "photo").frame(width: 156).softAction()
+                                }.fixedSize()
+                            }.frame(maxWidth: .infinity, minHeight: 190).card(16, shadow: false)
+                        }
+                    } else {
+                        Text("选择一张眼镜或手机拍摄的照片").tasteFont(15).multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 190).card()
+                        HStack(spacing: 10) {
+                            Button { choose(after: false, album: true) } label: { Text("从相册选择").softAction() }
+                            Button { choose(after: false, album: false) } label: { Text("从文件选择").softAction() }
+                        }
+                        Divider()
+                        Label("仅在本机保存副本，原图保持不变。", systemImage: "lock")
+                            .tasteFont(13).foregroundStyle(Palette.muted)
+                    }
+                }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 20).disabled(loading)
+            }.padding(.horizontal, -14)
+            if loading { ProgressView("正在读取照片…").controlSize(.small) }
+            if let errorText { Text(errorText).foregroundStyle(.red).tasteFont(14) }
+            if let before {
                 Button("保存到日志") {
                     do {
-                        let meal = try model.store.save(Photo(jpeg: jpeg, takenAt: date), origin: .imported)
+                        let photo = Photo(jpeg: before.jpeg, takenAt: date)
+                        let meal = try model.store.saveImport(photo, after: after?.jpeg)
                         model.added(meal)
-                        dismiss()
+                        flow.journal()
                     } catch { errorText = error.localizedDescription }
-                }.buttonStyle(FilledAction()).disabled(loading).padding(20)
+                }.buttonStyle(FilledAction()).disabled(loading)
             }
         }
+        .pageLayout()
+        .alert("放弃这次补记？", isPresented: $discard) {
+            Button("放弃", role: .destructive) { flow.back() }
+            Button("继续编辑", role: .cancel) {}
+        }
+        .sheet(isPresented: $editingTime) {
+            CaptureTime(date: $date)
+                #if os(macOS)
+                .frame(width: 350, height: 300)
+                #else
+                .presentationDetents([.medium, .large])
+                #endif
+                .journalStyle()
+        }
+        .photosPicker(isPresented: $photos, selection: $selection, matching: .images, preferredItemEncoding: .current)
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             switch result {
             case .success(let url):
@@ -83,17 +111,57 @@ struct ImportPanel: View {
         }
     }
 
-    nonisolated private func sourceLabel(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon).font(.system(size: 14, weight: .medium))
-            .foregroundStyle(Palette.spice).frame(maxWidth: .infinity, minHeight: 46)
-            .background(Palette.peach, in: Capsule())
+    private var timeLabel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("拍摄时间").tasteFont(14, .medium)
+            Text(hasDate ? "已读取拍摄时间，可手动调整。" : "请确认日期和时间。")
+                .tasteFont(11).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private var timeValue: some View {
+        Text(date.dayLabel + "     " + date.clock).monospacedDigit().tasteFont(14, .medium)
+            .padding(.horizontal, 14).frame(minHeight: 42)
+            .background(Palette.light, in: Capsule())
+    }
+
+    private func preview(_ picture: Picture, isAfter: Bool) -> some View {
+        Color.clear.aspectRatio(isAfter ? 1.95 : 1.5, contentMode: .fit)
+            .overlay {
+                Image(decorative: picture.image, scale: 1).resizable().scaledToFill()
+            }.clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(alignment: .topTrailing) {
+                sourceMenu(isAfter: isAfter) {
+                    HStack(spacing: 5) {
+                        Text(isAfter ? "餐后" : "餐前")
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }.tasteFont(14, .semibold).padding(.horizontal, 14).frame(minHeight: 32)
+                        .foregroundStyle(.white).background(.black.opacity(0.78), in: Capsule())
+                        .frame(minHeight: 44)
+                }.fixedSize().padding(.trailing, 8)
+            }
+    }
+
+    private func sourceMenu<Content: View>(isAfter: Bool, @ViewBuilder label: () -> Content) -> some View {
+        Menu {
+            Button("从相册选择") { choose(after: isAfter, album: true) }
+            Button("从文件选择") { choose(after: isAfter, album: false) }
+            if isAfter && after != nil {
+                Button("移除餐后照片", role: .destructive) { after = nil }
+            }
+        } label: { label() }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .accessibilityLabel(isAfter ? "选择餐后照片" : "替换餐前照片")
+    }
+
+    private func choose(after: Bool, album: Bool) {
+        editingAfter = after
+        if album { photos = true } else { files = true }
     }
 
     private func load(_ data: () async throws -> Data?) async {
         loading = true
         defer { loading = false }
-        image = nil
-        jpeg = nil
         errorText = nil
         do {
             guard let bytes = try await data() else { throw PhotoError.unreadable }
@@ -101,10 +169,40 @@ struct ImportPanel: View {
                 let preview = try FoodPhoto.decode(bytes)
                 return (preview, try FoodPhoto.jpeg(preview), FoodPhoto.photoDate(bytes))
             }.value
-            image = preview
-            jpeg = encoded
-            hasDate = captured.map { $0 <= Date.now } ?? false
-            date = min(captured ?? model.day, .now)
+            let picture = Picture(image: preview, jpeg: encoded)
+            if editingAfter {
+                after = picture
+            } else {
+                before = picture
+                hasDate = captured.map { $0 <= Date.now } ?? false
+                date = min(captured ?? model.day, .now)
+            }
         } catch { errorText = error.localizedDescription }
+    }
+}
+
+private struct CaptureTime: View {
+    @Binding var date: Date
+    @ViewState private var draft: Date
+    @Environment(\.dismiss) private var dismiss
+
+    init(date: Binding<Date>) {
+        _date = date
+        _draft = State(initialValue: date.wrappedValue)
+    }
+
+    var body: some View {
+        VStack(spacing: 22) {
+            HStack {
+                Text("选择拍摄时间").tasteFont(22, .bold)
+                Spacer()
+                Button("取消") { dismiss() }.buttonStyle(.plain).foregroundStyle(Palette.green)
+            }
+            DatePicker("拍摄时间", selection: $draft, in: ...Date.now).labelsHidden()
+                .datePickerStyle(.compact).frame(maxWidth: .infinity, minHeight: 68).card(16, shadow: false)
+            Text("仅调整日志时间，不会修改原始照片。").tasteFont(13).foregroundStyle(Palette.muted)
+            Spacer(minLength: 0)
+            Button("完成") { date = draft; dismiss() }.buttonStyle(FilledAction())
+        }.padding(22)
     }
 }

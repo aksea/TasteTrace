@@ -34,7 +34,7 @@ struct DemoPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeading(title: "模拟拍摄")
+            PanelHeading(title: "模拟拍摄").padding(.horizontal, 20).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("回放离线进食分数，连续 3 次达到 0.80 时触发。选一张眼镜实拍图，再指定模拟判断结果。")
@@ -46,13 +46,13 @@ struct DemoPanel: View {
                                     thumbnail(item)
                                         .overlay {
                                             if item == sample {
-                                                RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.spice, lineWidth: 3)
+                                                RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.green, lineWidth: 3)
                                             }
                                         }
                                         .overlay(alignment: .topTrailing) {
                                             if item == sample {
                                                 Image(systemName: "checkmark.circle.fill")
-                                                    .foregroundStyle(.white, Palette.spice).padding(6)
+                                                    .foregroundStyle(.white, Palette.green).padding(6)
                                             }
                                         }
                                 }.buttonStyle(.plain).accessibilityLabel("眼镜照片 " + String(item.rawValue))
@@ -79,7 +79,7 @@ struct DemoPanel: View {
                     Text(message.isEmpty ? "本餐已触发，请先结束本餐再模拟下一餐。" : message)
                         .font(.system(size: 14, weight: .medium))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(Palette.peach, in: RoundedRectangle(cornerRadius: 12))
+                        .background(Palette.light, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Button {
                     busy = true
@@ -95,7 +95,7 @@ struct DemoPanel: View {
                             active = false
                             message = "本餐已结束，可以模拟下一餐。"
                             date = date.addingTimeInterval(3 * 3600)
-                        }.foregroundStyle(Palette.spice)
+                        }.foregroundStyle(Palette.green)
                         Spacer()
                         Button("查看日志") { dismiss() }
                     }.buttonStyle(.plain).font(.system(size: 15, weight: .medium)).frame(height: 36)
