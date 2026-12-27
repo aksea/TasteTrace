@@ -99,7 +99,7 @@ private struct ConstantScore: MotionScoring {
     #expect(stream.interruptions == 1)
     #expect(predictions.count == 6)
     #expect(predictions.compactMap(\.event) == [.candidate])
-    #expect(predictions.first(where: { $0.event != nil })?.milliseconds == 513 * 50 + 1536 * 20)
+    #expect(predictions.first(where: { $0.event != nil })?.milliseconds == 513 * 50 + 1792 * 20)
 }
 
 @MainActor @Test func ringDeviceLabel() {

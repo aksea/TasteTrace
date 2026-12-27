@@ -28,8 +28,9 @@ private struct HighScore: MotionScoring {
     let restart = try feed(0, 2048)
     #expect(restart.map(\.milliseconds) == [20460, 25580, 30700, 35820, 40940])
     #expect(restart.compactMap(\.event) == [.candidate])
-    #expect(restart[2].event == .candidate)
-    #expect(try feed(60000, 1536).compactMap(\.event).isEmpty)
+    #expect(restart[2].event == nil)
+    #expect(restart[3].event == .candidate)
+    #expect(try feed(60000, 1792).compactMap(\.event).isEmpty)
 }
 
 private func wave(step: Int = 20, invalid: Bool = false) throws -> RingRecording {
