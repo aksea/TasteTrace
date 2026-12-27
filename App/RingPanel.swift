@@ -22,7 +22,7 @@ struct RingPanel: View {
                         } else if link.phase != .idle {
                             ProgressView().controlSize(.small)
                         }
-                    }
+                    }.padding(18).frame(minHeight: 86).card(20, shadow: false)
                     if let notice = link.notice {
                         Text(notice).font(.callout).foregroundStyle(Palette.green)
                     }
@@ -36,7 +36,7 @@ struct RingPanel: View {
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").foregroundStyle(Palette.green)
-                            }.padding(14).background(Palette.light, in: RoundedRectangle(cornerRadius: 15))
+                            }.padding(16).card(16, shadow: false)
                         }.buttonStyle(.plain)
                     }
                     if link.stats.latest != nil { telemetry }
@@ -75,12 +75,12 @@ struct RingPanel: View {
                 let g = reading.gyro
                 axes("角速度 · 原始值", values: [g.x, g.y, g.z].map { String($0) })
             }
-            .padding(16).background(Palette.light, in: RoundedRectangle(cornerRadius: 16))
+            .padding(18).card(20)
             VStack(spacing: 9) {
                 LabeledContent("收到的数据", value: "\(link.stats.packets) 包 · \(link.stats.rawCount) 点")
                 LabeledContent("实测采样率", value: link.stats.rate.map { String(format: "%.1f Hz", $0) } ?? "等待数据")
                 LabeledContent("中断 / 异常包", value: "\(link.stats.interruptions) / \(link.stats.malformed)")
-            }.font(.subheadline).monospacedDigit()
+            }.font(.subheadline).monospacedDigit().padding(16).card(16, shadow: false)
             VStack(alignment: .leading, spacing: 8) {
                 Text("进食识别").font(.headline)
                 if let issue = link.inferenceIssue {
@@ -99,7 +99,7 @@ struct RingPanel: View {
                         Text("暂无评分")
                     }
                 }
-            }.font(.footnote)
+            }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(16).card(16, shadow: false)
         }
     }
 

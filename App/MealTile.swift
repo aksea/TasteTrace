@@ -7,18 +7,26 @@ struct MealTile: View {
 
     var body: some View {
         let info = model.intake(meal)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 20) {
                 Text(meal.date.clock).tasteFont(22, .bold).monospacedDigit()
                 Text(meal.date.mealName).tasteFont(12).foregroundStyle(Palette.muted)
                 Spacer()
+                if flow.isDemo && !info.foods.isEmpty {
+                    Button { flow.photo = meal } label: {
+                        Color.clear.frame(width: 68, height: 46)
+                            .overlay { MealPhoto(url: meal.url, fill: true) }
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                    }.accessibilityLabel("查看" + meal.date.clock + "的照片")
+                }
             }.frame(minHeight: 44)
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(Calendar.current.isDateInToday(meal.date) ? "今天吃了什么" : "这天吃了什么").tasteFont(17, .bold)
+                    Text(flow.isDemo ? "本餐分析" : (Calendar.current.isDateInToday(meal.date) ? "今天吃了什么" : "这天吃了什么")).tasteFont(17, .bold)
                     Spacer()
                     Button { flow.push(.analysis(meal)) } label: {
-                        Text("查看分析  ›").tasteFont(13, .medium).foregroundStyle(Palette.green)
+                        Text(flow.isDemo ? "示例  ·  可编辑" : "查看分析  ›").tasteFont(13, .medium).foregroundStyle(Palette.green)
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }
                 }.padding(.horizontal, 4)
@@ -35,10 +43,10 @@ struct MealTile: View {
                                 let names = info.names(in: group)
                                 HStack(spacing: 12) {
                                     Capsule().fill(group.color).frame(width: 6, height: 22)
-                                    Text(group.rawValue).frame(minWidth: 64, alignment: .leading)
+                                    Text(group.rawValue).frame(minWidth: 71, alignment: .leading)
                                     Text(names.isEmpty ? "—" : names).frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                .tasteFont(14, .medium).multilineTextAlignment(.leading)
+                                .tasteFont(14, .semibold).multilineTextAlignment(.leading)
                                 .padding(.horizontal, 14).padding(.vertical, 6)
                                 .frame(minHeight: 44).background(Palette.row, in: RoundedRectangle(cornerRadius: 10))
                             }
@@ -49,12 +57,12 @@ struct MealTile: View {
                     Button { flow.push(.breakdown(meal)) } label: {
                         Text((info.incomplete ? "已填写 " : "本餐估算 ") + "\(info.kcal) kcal")
                             .tasteFont(13, .medium).foregroundStyle(Palette.green)
-                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.padding(.horizontal, 4)
-                } else if !info.foods.isEmpty {
+                } else if !info.foods.isEmpty && !flow.isDemo {
                     Text("热量待核对").tasteFont(13).foregroundStyle(Palette.muted).padding(6)
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 6).card()
+            }.padding(.horizontal, 16).padding(.top, 5).padding(.bottom, 9).card()
         }
     }
 }
@@ -110,11 +118,12 @@ struct DetailPanel: View {
             }
             Spacer()
             MealPhoto(url: after ? second : meal.url)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
             Spacer()
-            Text(meal.origin == .imported ? "本地导入" : "设备拍摄").tasteFont(14).foregroundStyle(Palette.muted)
+            Text(flow.isDemo ? "演示照片" : (meal.origin == .imported ? "本地导入" : "设备拍摄")).tasteFont(14).foregroundStyle(Palette.muted)
             Button(role: .destructive) { deleting = true } label: {
                 Label("删除记录", systemImage: "trash").foregroundStyle(.red).frame(height: 44)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity).card(14, shadow: false)
         }.padding(18)
         .alert("删除这条餐食记录？", isPresented: $deleting) {
             Button("删除", role: .destructive) {

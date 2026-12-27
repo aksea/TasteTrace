@@ -13,6 +13,17 @@ enum PhotoError: LocalizedError {
 }
 
 enum FoodPhoto {
+    static func sample(_ frame: Int, at date: Date) throws -> Photo {
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle.main
+        #endif
+        guard let url = bundle.url(forResource: "Frame\(frame)", withExtension: "jpg")
+        else { throw PhotoError.missingExample }
+        return Photo(jpeg: try Data(contentsOf: url), takenAt: date)
+    }
+
     static func decode(_ data: Data, limit: Int = 2400) throws -> CGImage {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -76,14 +87,7 @@ enum Sample: Int, CaseIterable, Identifiable, Sendable {
     }
 
     func photo(at date: Date) throws -> Photo {
-        #if SWIFT_PACKAGE
-        let bundle = Bundle.module
-        #else
-        let bundle = Bundle.main
-        #endif
-        guard let url = bundle.url(forResource: "Frame\(rawValue)", withExtension: "jpg")
-        else { throw PhotoError.missingExample }
-        return Photo(jpeg: try Data(contentsOf: url), takenAt: date)
+        try FoodPhoto.sample(rawValue, at: date)
     }
 
     var thumbnail: CGImage? {

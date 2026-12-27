@@ -36,17 +36,122 @@ struct JournalTests {
         #expect(JournalModel(store: temp, today: day).meals.isEmpty)
     }
 
+    @Test func calendarKeepsItsEntryPointAndOnlyDemoCanViewOldFutureSamples() throws {
+        defer { cleanup() }
+        let model = JournalModel(store: temp, today: day)
+        let flow = JournalFlow()
+        let yesterday = day.addingTimeInterval(-86400)
+        flow.openFromHome(.calendar, model: model, now: day)
+        flow.selectDay(yesterday, model: model)
+        #expect(flow.path == [.journal] && model.day == yesterday)
+        flow.push(.daily)
+        flow.push(.calendar)
+        flow.selectDay(day, model: model)
+        #expect(flow.path == [.journal, .daily] && model.day == day)
+        let later = day.addingTimeInterval(86400)
+        model.added(try temp.save(Sample.soup.photo(at: later), origin: .captured))
+        #expect(flow.lastDay(in: model, now: day) == day)
+        #expect(JournalFlow(demoStore: temp.demo).lastDay(in: model, now: day) == later)
+    }
+
+    @Test func demoExamplesAreIsolatedEditableAndSeededOnce() throws {
+        defer { cleanup() }
+        let personal = JournalModel(store: temp, today: day)
+        let flow = JournalFlow(demoStore: temp.demo)
+        #expect(flow.path == [.journal])
+        let demo = DemoJournal.load(from: temp, today: day)
+        let examples = demo.meals.on(day)
+        #expect(demo.problem == nil)
+        #expect(examples.map { $0.date.clock } == ["12:16", "18:26"])
+        let history = demo.history(ending: day, count: 7)
+        #expect(history.recorded.count == 7)
+        #expect(history.days.allSatisfy { $0.mealCount == 2 && !$0.pending })
+        #expect(Set(history.days.map { $0.intake.kcal }).count > 3)
+        let foods = demo.meals.flatMap { demo.intake($0).foods }
+        #expect(Set(foods.map(\.id)).count == foods.count)
+        #expect(foods.allSatisfy { ($0.grams ?? 0) > 0 && ($0.kcal ?? 0) > 0 })
+        let first = try #require(examples.first)
+        let last = try #require(examples.last)
+        let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: day))
+        let lunch = try #require(demo.meals.on(yesterday).first)
+        for (meal, number, food) in [(first, 2759, "西兰花"), (last, 2822, "红烧牛肉"), (lunch, 2756, "洋葱炒肉")] {
+            let photo = try FoodPhoto.sample(number, at: day)
+            #expect(try FoodPhoto.decode(photo.jpeg).width >= 1080)
+            #expect(try Data(contentsOf: meal.url) == photo.jpeg)
+            #expect(demo.intake(meal).foods.contains { $0.name == food })
+        }
+        try demo.saveFoods([Food(name: "米饭", group: .carbs, kcal: 220)], for: first)
+        demo.delete(last)
+        let reloaded = DemoJournal.load(from: temp, today: day)
+        #expect(reloaded.meals.on(day) == [first])
+        #expect(reloaded.intake(first).kcal == 220)
+        #expect(personal.history(ending: day, count: 7).sum == 0)
+        #expect(try temp.load().isEmpty)
+        for meal in reloaded.meals { reloaded.delete(meal) }
+        #expect(DemoJournal.load(from: temp, today: day.addingTimeInterval(86400)).meals.isEmpty)
+    }
+
+    @Test func sampleWeekUpgradesExistingDemoWithoutReplacingMealsOrGoals() throws {
+        defer { cleanup() }
+        try temp.prepare()
+        let personalMeal = try temp.save(Sample.tray.photo(at: day), origin: .imported)
+        let old = JournalModel(store: temp.demo, today: day)
+        try old.saveGoal(2100)
+        let saved = try old.store.save(Sample.soup.photo(at: day), origin: .captured)
+        let foods = [Food(name: "自定义", group: .protein, kcal: 90)]
+        try old.saveFoods(foods, for: saved)
+        let demo = DemoJournal.load(from: temp, today: day)
+        #expect(demo.problem == nil)
+        #expect(demo.meals.count == 15)
+        #expect(demo.meals.contains(saved))
+        #expect(demo.intake(saved).foods == foods)
+        #expect(demo.goal == 2100)
+        #expect(try Data(contentsOf: saved.url) == Sample.soup.photo(at: day).jpeg)
+        let tomorrow = try #require(Calendar.current.date(byAdding: .day, value: 1, to: day))
+        let again = DemoJournal.load(from: temp, today: tomorrow)
+        #expect(Set(again.meals) == Set(demo.meals))
+        #expect(try temp.load() == [personalMeal])
+        #expect(try temp.readGoal() == nil)
+    }
+
+    @Test func demoCaptureAndRetryStayWithinDay() async throws {
+        defer { cleanup() }
+        let end = DemoClock.latest(on: day)
+        #expect(Calendar.current.isDate(end, inSameDayAs: day))
+        #expect(!Calendar.current.isDate(end.addingTimeInterval(1), inSameDayAs: day))
+        #expect(DemoClock.nextMeal(after: end.addingTimeInterval(-300), today: day) == end)
+        let camera = DemoCamera(sample: .rice, date: end)
+        let retry = try await camera.capture(attempt: 2)
+        #expect(retry.takenAt == end)
+        #expect(try retry.jpeg == Sample.riceWide.photo(at: day).jpeg)
+        let next = end.addingTimeInterval(3600)
+        try temp.demo.prepare()
+        let archived = try temp.demo.save(Sample.rice.photo(at: next), origin: .captured)
+        let model = DemoJournal.load(from: temp, today: day)
+        #expect(model.meals.contains(archived))
+        #expect(model.day <= end)
+        #expect(model.meals.filter { $0.date > end } == [archived])
+    }
+
     @Test func demoCaptureStaysSeparateAfterRestart() async throws {
         defer { cleanup() }
         try temp.prepare()
         let original = try temp.save(Sample.rice.photo(at: day), origin: .imported)
         try temp.demo.prepare()
-        let session = CaptureSession(journal: temp.demo)
+        let flow = JournalFlow(demoStore: temp.demo)
+        #expect(JournalFlow().demoSession == nil)
+        let session = try #require(flow.demoSession)
         let result = try await session.handle(.candidate, camera: camera,
             verifier: ScriptedVerifier(first: .clear, second: .clear), stillEating: { true })
         guard case .saved(let simulated, 1) = result else {
             Issue.record("Demo capture failed"); return
         }
+        flow.push(.daily)
+        flow.back()
+        let reopened = try #require(flow.demoSession)
+        let retry = try await reopened.handle(.candidate, camera: camera,
+            verifier: ScriptedVerifier(first: .clear, second: .clear), stillEating: { true })
+        #expect(retry == .duplicate)
         #expect(JournalModel(store: temp, today: day).meals == [original])
         #expect(JournalModel(store: temp.demo, today: day).meals == [simulated])
         #expect(throws: CocoaError.self) { try temp.demo.delete(original) }

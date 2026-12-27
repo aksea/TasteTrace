@@ -9,98 +9,133 @@ struct GoalSummary: View {
     var body: some View {
         let history = model.history(ending: .now, count: period)
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
                 EnergyHeader(summary: true)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("每日目标汇总").tasteFont(27, .bold)
-                    Text("查看每日摄入与目标的对比").tasteFont(14).foregroundStyle(Palette.muted)
-                }
+                Text("每日目标汇总").tasteFont(27, .bold).padding(.top, 13)
+                Text("查看每日摄入与目标的对比").tasteFont(14).foregroundStyle(Palette.muted)
+                    .padding(.top, 11)
                 HStack(spacing: 10) {
                     ForEach([7, 14, 30], id: \.self) { count in
                         Button { period = count } label: {
                             Text("\(count)天").tasteFont(15, .medium)
-                                .frame(minWidth: 72, minHeight: 38)
+                                .frame(minWidth: count == 7 ? 72 : 76, minHeight: 38)
                                 .foregroundStyle(period == count ? .white : Palette.ink)
                                 .background(period == count ? Palette.green : .white, in: Capsule())
-                                .frame(minHeight: 44)
+                                .frame(minHeight: 44).contentShape(Rectangle())
                         }.accessibilityAddTraits(period == count ? .isSelected : [])
                     }
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .top) {
-                        stat("日均摄入", history.mean?.formatted(), size: 30)
-                        Spacer(minLength: 4)
-                        stat("\(period)日总计", history.recorded.isEmpty ? nil : history.sum.formatted(), size: 15)
-                    }
-                    if let first = history.days.first, let last = history.days.last {
-                        Text(first.date.dayLabel + " — " + last.date.dayLabel)
-                            .tasteFont(12).foregroundStyle(Palette.muted)
-                    }
-                    chart(history).padding(.vertical, 12)
-                    Text(history.recorded.isEmpty ? "这段时间还没有填写热量。" :
-                         "已填写 \(history.recorded.count) 天，日均值按有热量记录的天数计算。")
-                        .tasteFont(12).foregroundStyle(Palette.muted)
-                }.padding(20).card()
-                HStack {
+                }.padding(.vertical, 18)
+                summary(history)
+                HStack(spacing: 6) {
                     stat("今日摄入", history.days.last.flatMap { $0.intake.hasValue ? $0.intake.kcal.formatted() : nil }, size: 20)
-                    Spacer()
+                    Spacer(minLength: 0)
                     Button { flow.push(.goal) } label: {
-                        Text("每日目标 " + model.goal.formatted() + " kcal  ›")
-                            .tasteFont(14, .medium).foregroundStyle(Palette.green).frame(minHeight: 44)
-                    }
-                }.padding(16).card(18, shadow: false)
-                Text("热量为估算值，实际以食物及份量为准。")
-                    .tasteFont(12).foregroundStyle(Palette.muted)
+                        Text("每日目标 " + model.goal.formatted() + " kcal")
+                            .tasteFont(14, .medium).foregroundStyle(Palette.green)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(maxWidth: 180, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityHint("调整目标")
+                }.padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(minHeight: 88).card(18, shadow: false).padding(.top, 20)
             }.padding(.horizontal, 14).padding(.bottom, 16)
-        }.padding(.horizontal, -14).pageLayout()
+        }.padding(.horizontal, -14).scrollIndicators(.hidden).pageLayout()
+    }
+
+    private func summary(_ history: History) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("日均摄入").tasteFont(13, .medium).foregroundStyle(Palette.muted)
+                    HStack(alignment: .lastTextBaseline, spacing: 14) {
+                        Text(history.mean?.formatted() ?? "—").tasteFont(32, .bold)
+                        Text("kcal").tasteFont(13, .medium).foregroundStyle(Palette.muted)
+                    }.lineLimit(1).minimumScaleFactor(0.6)
+                }
+                Spacer(minLength: 0)
+                stat("\(period)日总计", history.recorded.isEmpty ? nil : history.sum.formatted(), size: 15)
+                    .frame(minWidth: 95, alignment: .leading).padding(.top, 2)
+            }
+            if let first = history.days.first, let last = history.days.last {
+                Text(first.date.dayLabel + " — " + last.date.dayLabel)
+                    .tasteFont(12).foregroundStyle(Palette.muted).padding(.top, 14)
+            }
+            chart(history).padding(.top, 24)
+            HStack(spacing: 20) {
+                if period == 7, let month = history.days.first?.date,
+                   Calendar.current.isDate(month, equalTo: .now, toGranularity: .month) {
+                    Text("\(Calendar.current.component(.month, from: month))月")
+                }
+                Text(history.recorded.isEmpty ? "这段时间还没有填写热量" : "已记录 \(history.recorded.count) 天  ·  日均按有热量的天数计算")
+            }.tasteFont(11).foregroundStyle(Palette.muted).padding(.top, 12)
+        }
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 30)
+        .frame(minHeight: 390, alignment: .top)
+        .card(22)
     }
 
     private func stat(_ label: String, _ number: String?, size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label).tasteFont(13).foregroundStyle(Palette.muted)
-            HStack(alignment: .lastTextBaseline, spacing: 6) {
-                Text(number ?? "—").tasteFont(size, .bold)
-                Text("kcal").tasteFont(13, .medium).foregroundStyle(Palette.muted)
-            }.lineLimit(1).minimumScaleFactor(0.6)
-        }
+            Text(label).tasteFont(13, .medium).foregroundStyle(Palette.muted)
+            Text((number ?? "—") + " kcal").tasteFont(size, .bold)
+        }.lineLimit(1).minimumScaleFactor(0.6)
     }
 
     private func chart(_ history: History) -> some View {
-        let top = max(model.goal, history.days.map { $0.intake.kcal }.max() ?? 0)
-        let step = period == 7 ? 1 : period == 14 ? 2 : 5
-        let ticks = Array(stride(from: period - 1, through: 0, by: -step).reversed())
+        // Leave room above the goal for its label and round the two grid intervals.
+        let peak = max(Double(model.goal) * 1.1, Double(history.days.map { $0.intake.kcal }.max() ?? 0) * 1.03)
+        let unit = max(1, pow(10.0, floor(log10(peak)) - 1))
+        let step = Int(ceil(peak / (2 * unit)) * unit)
+        let interval = period == 7 ? 1 : period == 14 ? 2 : 5
+        let ticks = Array(stride(from: 0, to: period - (period == 14 ? 2 : 1), by: interval)) + [period - 1]
+        let goalColor = Color(rgb: 0xB28D71)
         return GeometryReader { proxy in
             Chart {
                 ForEach(Array(history.days.enumerated()), id: \.element.id) { index, day in
                     BarMark(x: .value("日期", index), y: .value("热量", day.intake.kcal),
-                            width: .fixed(max(1, (proxy.size.width - 42) / CGFloat(period) * 0.60)))
-                        .cornerRadius(period == 7 ? 5 : 2)
-                        .foregroundStyle(Palette.green.opacity(index == period - 1 ? 0.46 : 0.78))
+                            width: .fixed(max(1, (proxy.size.width - 32) / CGFloat(period) * 0.56)))
+                        .cornerRadius(period == 7 ? 6 : period == 14 ? 4 : 3)
+                        .foregroundStyle(index == period - 1 ? Color(rgb: 0x93B29B) : Palette.progress)
                         .accessibilityLabel(day.date.dayLabel)
                         .accessibilityValue(day.intake.hasValue ? "\(day.intake.kcal) 千卡" : "未填写")
                 }
                 RuleMark(y: .value("每日目标", model.goal))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                    .foregroundStyle(Palette.muted.opacity(0.6))
-                    .annotation(position: .top, alignment: .leading) {
-                        Text("目标 " + model.goal.formatted()).tasteFont(11).foregroundStyle(Palette.muted)
+                    .foregroundStyle(goalColor.opacity(0.55))
+                    .annotation(position: .top, alignment: .leading, spacing: 3) {
+                        Text("目标 " + model.goal.formatted()).tasteFont(10)
+                            .foregroundStyle(goalColor).padding(.horizontal, 4)
+                            .background(.white.opacity(0.94))
                     }
             }
-            .chartXScale(domain: -0.5...(Double(period) - 0.5))
-            .chartYScale(domain: 0...Double(top) * 1.22)
-            .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
+            .chartXScale(domain: -0.5...(Double(period) - 0.5), range: .plotDimension(padding: 0))
+            .chartYScale(domain: 0...(2 * step), range: .plotDimension(padding: 0))
+            .chartYAxis {
+                AxisMarks(position: .leading, values: [0, step, step * 2]) { value in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Palette.line)
+                    if let number = value.as(Int.self) {
+                        AxisValueLabel {
+                            Text(number.formatted()).font(.system(size: 10)).foregroundStyle(Palette.muted)
+                        }
+                    }
+                }
+            }
             .chartXAxis {
                 AxisMarks(values: ticks) { value in
                     if let i = value.as(Int.self), history.days.indices.contains(i) {
                         AxisValueLabel(centered: false, anchor: .top) {
-                            let date = history.days[i].date
-                            Text(period == 7 ? String(Calendar.current.component(.day, from: date)) : date.shortDate.replacingOccurrences(of: "-", with: "/"))
-                                .font(.system(size: 10))
+                            Text(tick(history.days[i].date)).font(.system(size: 10))
+                                .foregroundStyle(Palette.muted).fixedSize()
                         }
                     }
                 }
             }
         }.frame(height: 196)
+    }
+
+    private func tick(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let day = calendar.component(.day, from: date)
+        return period == 7 ? String(day) : "\(calendar.component(.month, from: date))/\(day)"
     }
 }
 
@@ -108,29 +143,39 @@ struct GoalEditor: View {
     @Environment(JournalModel.self) private var model
     @Environment(JournalFlow.self) private var flow
     @ViewState private var draft: String
+    @FocusState private var editing: Bool
 
     init(value: Int) { _draft = State(initialValue: String(value)) }
     private var valid: Bool { Int(draft).map { (1...99999).contains($0) } == true }
+
     var body: some View {
         VStack(spacing: 20) {
             BackHeading(title: "设置每日目标", done: "取消")
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text("设置每天希望参考的热量目标").tasteFont(14).foregroundStyle(Palette.muted)
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("每日热量目标").tasteFont(14).foregroundStyle(Palette.muted)
+                        .padding(.top, 12).padding(.bottom, 27)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("每日热量目标").tasteFont(14, .medium).foregroundStyle(Palette.muted)
                         HStack(alignment: .lastTextBaseline, spacing: 12) {
-                            TextField("每日热量目标", text: $draft).textFieldStyle(.plain)
-                                .tasteFont(36, .bold).frame(maxWidth: 166)
-                                #if os(iOS)
-                                .keyboardType(.numberPad)
-                                #endif
-                                .onSubmit { if valid { save() } }
-                            Text("kcal").tasteFont(15).foregroundStyle(Palette.muted)
+                            TextField("每日热量目标", text: Binding(
+                                get: { editing ? draft : Int(draft)?.formatted() ?? draft },
+                                set: { draft = $0 }
+                            ))
+                            .focused($editing).textFieldStyle(.plain)
+                            .tasteFont(36, .bold).frame(maxWidth: 128)
+                            #if os(iOS)
+                            .keyboardType(.numberPad)
+                            #endif
+                            .onSubmit { if valid { save() } }
+                            Text("kcal").tasteFont(15, .medium).foregroundStyle(Palette.muted)
                         }
-                    }.padding(20).frame(maxWidth: .infinity, minHeight: 132, alignment: .leading).card(shadow: false)
-                    Text(!valid ? "请输入 1 至 99999 之间的整数。" : "目标仅保存在本机，可随时调整。")
-                        .tasteFont(13).foregroundStyle(valid ? Palette.muted : .red)
+                    }.padding(20).frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+                        .card(shadow: false).contentShape(Rectangle()).onTapGesture { editing = true }
+                    if !valid {
+                        Text("请输入 1 至 99999 之间的整数。")
+                            .tasteFont(13).foregroundStyle(.red).padding(.top, 20)
+                    }
                 }
             }
             Button("完成") { save() }.buttonStyle(FilledAction()).disabled(!valid)

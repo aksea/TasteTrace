@@ -9,12 +9,13 @@ extension Color {
 
 enum Palette {
     static let green = Color(rgb: 0x315F45)
+    static let progress = Color(rgb: 0x5B8768)
     static let paper = Color(rgb: 0xF2F2F2)
     static let ink = Color(rgb: 0x222722)
-    static let muted = Color(rgb: 0x626660)
-    static let light = Color(rgb: 0xE6EEE3)
+    static let muted = Color(rgb: 0x70766F)
+    static let light = Color(rgb: 0xE4ECE1)
     static let row = Color(rgb: 0xF6F7F2)
-    static let line = Color(rgb: 0xE0E3DE)
+    static let line = Color(rgb: 0xE6EAE4)
 }
 
 extension FoodGroup {
@@ -25,6 +26,10 @@ extension FoodGroup {
         case .vegetables: Color(rgb: 0x558360)
         }
     }
+}
+
+enum JournalCopy {
+    static let addMeal = "补记一餐"
 }
 
 extension Date {
@@ -42,10 +47,6 @@ extension Date {
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: self)
         let year = Calendar.current.isDate(self, equalTo: .now, toGranularity: .year) ? "" : "\(parts.year ?? 0)年"
         return "\(year)\(parts.month ?? 0)月\(parts.day ?? 0)日"
-    }
-
-    var mealActionTitle: String {
-        Calendar.current.isDateInToday(self) ? "记录一餐" : "补记一餐"
     }
 
     var mealName: String {
@@ -72,7 +73,7 @@ struct FilledAction: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.tasteFont(16, .semibold)
             .padding(.horizontal, 18).padding(.vertical, 8)
-            .frame(maxWidth: compact ? nil : .infinity, minHeight: 48)
+            .frame(maxWidth: compact ? nil : .infinity, minHeight: 46)
             .foregroundStyle(.white).background(Palette.green, in: Capsule())
             .contentShape(Capsule())
             .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.74 : 1)
@@ -89,7 +90,7 @@ struct PanelHeading: View {
             Spacer(minLength: 4)
             Button { if let close { close() } else { dismiss() } } label: {
                 Image(systemName: "xmark").font(.system(size: 15, weight: .medium))
-                    .frame(width: 34, height: 34).background(Palette.light, in: Circle())
+                    .frame(width: 32, height: 32).background(Palette.light, in: Circle())
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("关闭")
         }
@@ -104,7 +105,7 @@ struct BackHeading: View {
     var body: some View {
         HStack(spacing: 0) {
             Button { flow.back() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
+                Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
                     .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
             }.accessibilityLabel("返回")
             Text(title).tasteFont(23, .bold).foregroundStyle(Palette.ink)
@@ -141,7 +142,7 @@ extension View {
             #if os(macOS)
             .padding(.top, 30).padding(.bottom, 24)
             #else
-            .padding(.top, 6).padding(.bottom, 8)
+            .padding(.bottom, 6)
             #endif
             .frame(maxWidth: 600, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)

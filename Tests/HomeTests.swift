@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 struct HomeTests {
-    @Test func swipesOpenTodayOrCalendarEvenAfterBrowsingHistory() throws {
+    @Test func horizontalSwipesAlwaysFollowTheVisibleCards() throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let old = Date(timeIntervalSince1970: 1234)
@@ -12,49 +12,78 @@ struct HomeTests {
         let flow = JournalFlow()
         let now = Date.now
         let right = try #require(HomeDestination(swipe: CGSize(width: 84, height: -14)))
+        let left = try #require(HomeDestination(swipe: CGSize(width: -86, height: 8)))
         flow.openFromHome(right, model: model, now: now)
+        #expect(flow.path == [.settings])
+        flow.push(.goal)
+        flow.back()
+        #expect(flow.path == [.settings])
+        flow.home()
+        flow.openFromHome(left, model: model, now: now)
         #expect(flow.path == [.calendar])
-        #expect(model.day == now)
+        // Ignore a second action from the same swipe while leaving home.
+        flow.openFromHome(.today, model: model)
+        #expect(flow.path == [.calendar])
         model.day = old
         flow.journal()
         flow.home()
-        let left = try #require(HomeDestination(swipe: CGSize(width: -86, height: 8)))
-        flow.openFromHome(left, model: model, now: now)
+        flow.openFromHome(.today, model: model, now: now)
         #expect(flow.path == [.journal])
         #expect(model.day == now)
         #expect(HomeDestination(swipe: CGSize(width: 50, height: 4)) == nil)
         #expect(HomeDestination(swipe: CGSize(width: 70, height: 115)) == nil)
     }
 
-    @Test func hintsCountOnlySuccessfulSwipesAndStayIsolatedFromPreview() throws {
-        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        let suite = "TasteTrace.Tests." + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer {
-            try? FileManager.default.removeItem(at: directory)
-            defaults.removePersistentDomain(forName: suite)
+    @Test func defaultStickersPushEachOtherAndDropAfterDragging() throws {
+        let size = CGSize(width: 410, height: 855)
+        var pile = StickerPile(stickers: [], size: size)
+        pile.advance(by: 4)
+        #expect(pile.bodies.count == 6)
+        let picked = try #require(pile.bodies.firstIndex { $0.sticker == .tomato })
+        let neighbor = try #require(pile.bodies.firstIndex { $0.sticker == .egg })
+        let egg = pile.bodies[neighbor]
+        let tomato = pile.bodies[picked]
+        #expect(pile.hit(CGPoint(x: tomato.x, y: tomato.y)) == picked)
+        for i in 1...45 {
+            let x = tomato.x + (egg.x - tomato.x) * CGFloat(i) / 45
+            pile.advance(by: 1.0 / 60, held: picked, target: CGPoint(x: x, y: egg.y))
         }
-        let model = JournalModel(store: LocalJournal(folder: directory))
-        let flow = JournalFlow(hintDefaults: defaults)
-        for target in [HomeDestination.calendar, .today] {
-            flow.openFromHome(target, model: model)
-            #expect(flow.path == [target == .today ? .journal : .calendar])
-            flow.home()
+        #expect(abs(egg.x - pile.bodies[neighbor].x) > 25 || abs(egg.y - pile.bodies[neighbor].y) > 25)
+        pile.advance(by: 0.8, held: picked, target: CGPoint(x: -30, y: -50))
+        #expect(pile.bodies[picked].y >= tomato.extent)
+        #expect(pile.bodies[picked].x >= tomato.extent)
+        pile.advance(by: 0.5, held: picked, target: CGPoint(x: 250, y: 192))
+        #expect(abs(pile.bodies[picked].y - 192) < 1)
+        pile.advance(by: 4)
+        #expect(pile.bodies[picked].y > size.height / 2)
+        for (i, a) in pile.bodies.enumerated() {
+            for b in pile.bodies.dropFirst(i + 1) {
+                #expect(hypot(a.x - b.x, a.y - b.y) >= a.radius + b.radius - 1)
+            }
         }
-        flow.openFromHome(.today, model: model, swiped: true)
-        #expect(flow.showsHomeHints)
-        let relaunch = JournalFlow(hintDefaults: defaults)
-        relaunch.openFromHome(.calendar, model: model, swiped: true)
-        #expect(!relaunch.showsHomeHints)
-        #expect(!JournalFlow(hintDefaults: defaults).showsHomeHints)
-        #expect(JournalFlow().showsHomeHints)
     }
 
-    @Test func dateSpecificRecordingLabels() throws {
+    @Test func manualTimeSurvivesPhotoReplacement() {
+        let now = Date(timeIntervalSince1970: 1797395640)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let old = now.addingTimeInterval(-86400 * 3)
+        var time = ImportTime(day: calendar.startOfDay(for: old), now: now, calendar: calendar)
+        #expect(time.date == old)
+        time.loadPhoto(captured: now.addingTimeInterval(1), now: now, calendar: calendar)
+        #expect(time.date == old)
+        time.loadPhoto(captured: now, now: now, calendar: calendar)
+        #expect(time.date == now && time.source == .exif)
+        time.confirm(old, now: now)
+        time.loadPhoto(captured: nil, now: now, calendar: calendar)
+        time.loadPhoto(captured: now, now: now, calendar: calendar)
+        #expect(time.date == old && time.source == .confirmed)
+    }
+
+    @Test func dateAndRecordingLabels() throws {
         let now = Date.now
-        let past = try #require(Calendar.current.date(byAdding: .day, value: -1, to: now))
-        #expect(now.mealActionTitle == "记录一餐")
-        #expect(past.mealActionTitle == "补记一餐")
+        #expect(JournalCopy.addMeal == "补记一餐")
+        #expect(now.shortDate.count == 5)
         #expect(now.dayLabel.contains("月") && now.dayLabel.hasSuffix("日"))
     }
 

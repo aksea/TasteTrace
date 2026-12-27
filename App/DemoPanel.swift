@@ -1,12 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum DemoClock {
+    // Allow a simulated dinner later today, but keep the saved millisecond timestamp before midnight.
+    static func latest(on day: Date = .now) -> Date {
+        Calendar.current.dateInterval(of: .day, for: day)?.end.addingTimeInterval(-1) ?? day
+    }
+
+    static func nextMeal(after date: Date, today: Date = .now) -> Date {
+        min(date.addingTimeInterval(3 * 3600), latest(on: today))
+    }
+}
+
 struct DemoCamera: MealCamera {
     let sample: Sample
     let date: Date
     func capture(attempt: Int) async throws -> Photo {
         let frame = attempt == 1 ? sample : sample.alternate
-        return try frame.photo(at: date.addingTimeInterval(TimeInterval(attempt - 1)))
+        let time = min(date.addingTimeInterval(TimeInterval(attempt - 1)), DemoClock.latest(on: date))
+        return try frame.photo(at: time)
     }
 }
 
@@ -18,10 +30,106 @@ struct ScriptedVerifier: FoodVerifier {
     }
 }
 
+struct DemoJournal: View {
+    let personal: LocalJournal
+    @Environment(\.dismiss) private var dismiss
+    @ViewState private var flow: JournalFlow
+    @ViewState private var model: JournalModel?
+
+    init(personal: LocalJournal) {
+        self.personal = personal
+        _flow = State(initialValue: JournalFlow(demoStore: personal.demo))
+    }
+
+    var body: some View {
+        Group {
+            if let model {
+                JournalScreen(model: model, flow: flow)
+            } else {
+                ProgressView()
+            }
+        }
+        .task { if model == nil { model = Self.load(from: personal) } }
+        .onChange(of: flow.path.isEmpty) { if flow.path.isEmpty { dismiss() } }
+    }
+
+    static func load(from personal: LocalJournal, today: Date = .now) -> JournalModel {
+        let demo = personal.demo
+        let model = JournalModel(store: demo, today: today)
+        do {
+            try DemoMenu.install(in: model, today: today)
+        } catch { model.problem = error.localizedDescription }
+        let upper = DemoClock.latest(on: today)
+        model.day = model.meals.map(\.date).filter { $0 <= upper }.max() ?? today
+        return model
+    }
+}
+
+/// The portions and calories are illustrative. Only the photos are real.
+private struct DemoMenu {
+    let frame: Int
+    let portions: [(String, FoodGroup, Int, Int)]
+
+    static let grains = Self(frame: 2759, portions: [
+        ("杂粮饭", .carbs, 200, 248), ("梅菜扣肉", .protein, 100, 316),
+        ("西兰花", .vegetables, 120, 68), ("番茄炒生菜", .vegetables, 150, 92)
+    ])
+    static let skillet = Self(frame: 2756, portions: [
+        ("米饭", .carbs, 180, 210), ("土豆丝", .carbs, 100, 116),
+        ("洋葱炒肉", .protein, 160, 325), ("芹菜", .vegetables, 60, 31), ("包菜", .vegetables, 90, 43)
+    ])
+    static let noodles = Self(frame: 2822, portions: [
+        ("宽面", .carbs, 250, 308), ("红烧牛肉", .protein, 110, 263),
+        ("炒豆芽", .vegetables, 105, 68), ("白菜", .vegetables, 80, 37)
+    ])
+    static let rice = Self(frame: Sample.rice.rawValue, portions: [
+        ("米饭", .carbs, 200, 232), ("番茄炒蛋", .protein, 150, 178),
+        ("红烧肉", .protein, 90, 286), ("豆芽", .vegetables, 80, 32)
+    ])
+    static let greens = Self(frame: Sample.greens.rawValue, portions: [
+        ("紫薯", .carbs, 180, 165), ("青菜", .vegetables, 90, 48),
+        ("花菜", .vegetables, 80, 46), ("蛋花汤", .protein, 180, 75)
+    ])
+
+    // A completion marker, independent of the remaining meals, also upgrades an existing demo once.
+    @MainActor static func install(in model: JournalModel, today: Date) throws {
+        let store = model.store
+        let marker = store.folder.appending(path: "sample-week-v1")
+        guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+        let menu: [(Int, Int, Int, Self)] = [
+            (0, 12, 16, .grains),  (0, 18, 26, .noodles),
+            (1, 11, 54, .skillet), (1, 18, 37, .rice),
+            (2, 12, 28, .noodles), (2, 17, 55, .greens),
+            (3, 12,  8, .rice),    (3, 18, 23, .grains),
+            (4, 11, 58, .greens),  (4, 18,  9, .skillet),
+            (5, 12, 31, .noodles), (5, 18, 52, .rice),
+            (6, 12, 12, .skillet), (6, 18, 16, .grains)
+        ]
+        let calendar = Calendar.current
+        var inserted: [Meal] = []
+        do {
+            for (daysAgo, hour, minute, plate) in menu {
+                guard let day = calendar.date(byAdding: .day, value: -daysAgo, to: today),
+                      let time = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day),
+                      !model.meals.contains(where: { $0.date == time }) else { continue }
+                let meal = try store.save(FoodPhoto.sample(plate.frame, at: time), origin: .captured)
+                inserted.append(meal)
+                let foods = plate.portions.map { Food(name: $0.0, group: $0.1, grams: $0.2, kcal: $0.3) }
+                try model.saveFoods(foods, for: meal)
+                model.added(meal)
+            }
+            try Data().write(to: marker, options: .atomic)
+        } catch {
+            for meal in inserted { model.delete(meal) }
+            throw error
+        }
+    }
+}
+
 struct DemoPanel: View {
-    @ViewState private var model: JournalModel
-    @ViewState private var session: CaptureSession
-    @ViewState private var showLog = false
+    let model: JournalModel
+    let session: CaptureSession
+    @Environment(\.dismiss) private var dismiss
     @ViewState private var sample: Sample = .rice
     @ViewState private var date: Date
     @ViewState private var first: Verdict = .clear
@@ -33,12 +141,13 @@ struct DemoPanel: View {
     @ViewState private var importing = false
     @ViewState private var recording: URL?
 
-    init(store: LocalJournal, day: Date) {
-        let demo = store.demo
-        _model = State(initialValue: JournalModel(store: demo, today: day))
-        _session = State(initialValue: CaptureSession(journal: demo))
+    init(model: JournalModel, session: CaptureSession) {
+        self.model = model
+        let day = model.day
+        self.session = session
+        _active = State(initialValue: session.active)
         let noon = Calendar.current.date(bySettingHour: 12, minute: 34, second: 0, of: day)
-        _date = State(initialValue: noon ?? day)
+        _date = State(initialValue: min(noon ?? day, DemoClock.latest()))
     }
 
     var body: some View {
@@ -66,7 +175,8 @@ struct DemoPanel: View {
                             }
                         }
                     }.scrollIndicators(.hidden)
-                    DatePicker("模拟拍摄时间", selection: $date).font(.system(size: 14))
+                    DatePicker("拍摄时间", selection: $date, in: ...DemoClock.latest()).tasteFont(15, .medium)
+                        .padding(14).card(16, shadow: false)
                     options("首次判断", selection: $first)
                     if first == .unclear {
                         Toggle("仍在进食", isOn: $continuing).toggleStyle(.switch)
@@ -105,7 +215,8 @@ struct DemoPanel: View {
                     } label: {
                         Label(active ? "再次触发同一餐" : "回放示例分数", systemImage: "play.fill")
                             .frame(maxWidth: .infinity, minHeight: 40)
-                    }.buttonStyle(.plain).foregroundStyle(Palette.green).disabled(busy)
+                    }.buttonStyle(.plain).foregroundStyle(Palette.green).frame(maxWidth: .infinity, minHeight: 46)
+                        .card(23, shadow: false).disabled(busy)
                 }
                 HStack {
                     if active {
@@ -113,40 +224,15 @@ struct DemoPanel: View {
                             session.end()
                             active = false
                             message = "本餐已结束，可以模拟下一餐。"
-                            date = date.addingTimeInterval(3 * 3600)
+                            date = DemoClock.nextMeal(after: date)
                         }.foregroundStyle(Palette.green)
                     }
                     Spacer()
-                    Button("演示日志") { showLog = true }.disabled(busy)
+                    Button("返回演示日志") { dismiss() }.disabled(busy)
                 }.buttonStyle(.plain).tasteFont(15, .medium).frame(height: 44)
             }.padding(.horizontal, 20).padding(.bottom, 16)
         }
         .interactiveDismissDisabled(busy)
-        .sheet(isPresented: $showLog) {
-            VStack {
-                PanelHeading(title: "演示日志")
-                if let problem = model.problem {
-                    Text(problem)
-                } else if model.meals.isEmpty {
-                    ContentUnavailableView("还没有模拟拍摄记录", systemImage: "photo")
-                } else {
-                    List {
-                        ForEach(model.meals.sorted { $0.date > $1.date }) { meal in
-                            VStack(alignment: .leading) {
-                                Text(meal.date.dayLabel + "  " + meal.date.clock).tasteFont(16, .medium)
-                                MealPhoto(url: meal.url).frame(maxHeight: 220)
-                            }.swipeActions {
-                                Button("删除", role: .destructive) { model.delete(meal) }
-                            }
-                        }
-                    }.listStyle(.plain)
-                }
-            }.padding(18)
-            #if os(macOS)
-            .frame(width: 380, height: 580)
-            #endif
-            .journalStyle()
-        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { result in
             switch result {
             case .success(let url):
@@ -176,7 +262,7 @@ struct DemoPanel: View {
             Picker(title, selection: selection) {
                 ForEach(Verdict.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
             }.pickerStyle(.segmented).controlSize(.large).labelsHidden()
-        }
+        }.padding(16).card(16, shadow: false)
     }
 
     private func analyze(_ url: URL) async {
@@ -201,7 +287,8 @@ struct DemoPanel: View {
     private func capture(_ event: MealEvent, summary: String = "") async {
         defer { busy = false; active = session.active }
         do {
-            let result = try await session.handle(event, camera: DemoCamera(sample: sample, date: date),
+            let camera = DemoCamera(sample: sample, date: min(date, DemoClock.latest()))
+            let result = try await session.handle(event, camera: camera,
                 verifier: ScriptedVerifier(first: first, second: second), stillEating: { continuing })
             switch result {
             case .saved(let meal, let count):
