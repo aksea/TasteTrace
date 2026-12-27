@@ -11,7 +11,7 @@ enum FoodSticker: String, CaseIterable {
 
     private var keywords: [String] {
         switch self {
-        case .rice: ["米饭", "白饭", "炒饭", "盖饭", "糙米", "大米"]
+        case .rice: ["米饭", "白饭", "炒饭", "盖饭", "糙米", "大米", "杂粮饭"]
         case .celery: ["芹菜", "西芹", "香芹"]
         case .greens: ["青菜", "油菜", "上海青", "小白菜", "菜心"]
         case .chicken: ["鸡肉", "鸡腿", "鸡翅", "鸡胸", "烤鸡", "炸鸡", "白切鸡"]
@@ -33,7 +33,10 @@ enum FoodSticker: String, CaseIterable {
             foods.contains { food in
                 let name = food.name.replacingOccurrences(of: "鱼香", with: "")
                     .replacingOccurrences(of: "胡萝卜", with: "")
-                return sticker.keywords.contains { name.contains($0) }
+                if sticker.keywords.contains(where: name.contains) { return true }
+                let words = name.lowercased().split(whereSeparator: { !$0.isLetter })
+                let word = sticker.rawValue.lowercased()
+                return words.contains { $0 == word || $0 == word + "s" || (sticker == .tomato && $0 == "tomatoes") }
             }
         }
     }

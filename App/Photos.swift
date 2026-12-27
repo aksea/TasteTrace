@@ -6,8 +6,8 @@ enum PhotoError: LocalizedError {
     case unreadable, missingExample
     var errorDescription: String? {
         switch self {
-        case .unreadable: "无法读取这张照片，请换一张图片重试。"
-        case .missingExample: "找不到示例餐图，请检查应用资源。"
+        case .unreadable: tr("无法读取这张照片，请换一张图片重试。", "Couldn’t read this photo. Try another one.")
+        case .missingExample: tr("找不到示例餐图，请检查应用资源。", "The sample photo is missing from the app.")
         }
     }
 }

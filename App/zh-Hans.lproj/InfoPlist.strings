@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "用于连接你的戒指，读取运动数据并在本机识别进食动作。";
+"NSLocalNetworkUsageDescription" = "用于将你选择的餐图发送到你配置的局域网 OpenPlate 服务。";

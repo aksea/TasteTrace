@@ -58,7 +58,18 @@ struct DemoJournal: View {
         let model = JournalModel(store: demo, today: today)
         do {
             try DemoMenu.install(in: model, today: today)
-        } catch { model.problem = error.localizedDescription }
+        } catch {
+            model.problem = (error as? PhotoError)?.errorDescription
+                ?? tr("无法载入演示餐食。", "Could not load the demo meals.")
+        }
+        // Older demo files only store the original Chinese label.
+        for (id, items) in model.items {
+            model.items[id] = items.map { item in
+                var food = item
+                if food.englishName == nil { food.englishName = DemoMenu.english[food.name] }
+                return food
+            }
+        }
         let upper = DemoClock.latest(on: today)
         model.day = model.meals.map(\.date).filter { $0 <= upper }.max() ?? today
         return model
@@ -69,6 +80,16 @@ struct DemoJournal: View {
 private struct DemoMenu {
     let frame: Int
     let portions: [(String, FoodGroup, Int, Int)]
+
+    static let english = [
+        "杂粮饭": "Mixed rice", "梅菜扣肉": "Pork with preserved greens", "西兰花": "Broccoli",
+        "番茄炒生菜": "Lettuce with tomato", "米饭": "Rice", "土豆丝": "Shredded potatoes",
+        "洋葱炒肉": "Pork with onions", "芹菜": "Celery", "包菜": "Cabbage", "宽面": "Wide noodles",
+        "红烧牛肉": "Braised beef", "炒豆芽": "Stir-fried sprouts", "白菜": "Napa cabbage",
+        "番茄炒蛋": "Tomato and eggs", "红烧肉": "Braised pork", "豆芽": "Bean sprouts",
+        "紫薯": "Purple sweet potato", "青菜": "Greens", "花菜": "Cauliflower", "蛋花汤": "Egg drop soup",
+        "奶酪": "Cheese", "番茄": "Tomato", "鸡蛋": "Egg", "蘑菇": "Mushrooms", "面条": "Noodles", "豆腐": "Tofu"
+    ]
 
     static let grains = Self(frame: 2759, portions: [
         ("杂粮饭", .carbs, 200, 248), ("梅菜扣肉", .protein, 100, 316),
@@ -137,7 +158,7 @@ struct DemoPanel: View {
     @ViewState private var continuing = true
     @ViewState private var busy = false
     @ViewState private var active = false
-    @ViewState private var message = ""
+    @ViewState private var feedback: DemoFeedback?
     @ViewState private var importing = false
     @ViewState private var recording: URL?
 
@@ -152,7 +173,7 @@ struct DemoPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeading(title: "模拟拍摄").padding(.horizontal, 20).padding(.top, 12)
+            PanelHeading(title: tr("模拟拍摄", "Simulate capture")).padding(.horizontal, 20).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ScrollView(.horizontal) {
@@ -171,40 +192,48 @@ struct DemoPanel: View {
                                                     .foregroundStyle(.white, Palette.green).padding(6)
                                             }
                                         }
-                                }.buttonStyle(.plain).accessibilityLabel("眼镜照片 " + String(item.rawValue))
+                                }.buttonStyle(.plain)
+                                    .accessibilityLabel(tr("眼镜照片 ", "Glasses photo ") + String(item.rawValue))
+                                    .accessibilityAddTraits(item == sample ? .isSelected : [])
                             }
                         }
                     }.scrollIndicators(.hidden)
-                    DatePicker("拍摄时间", selection: $date, in: ...DemoClock.latest()).tasteFont(15, .medium)
-                        .padding(14).card(16, shadow: false)
-                    options("首次判断", selection: $first)
+                    let title = tr("拍摄时间", "Capture time")
+                    ViewThatFits(in: .horizontal) {
+                        DatePicker(title, selection: $date, in: ...DemoClock.latest())
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(title)
+                            DatePicker(title, selection: $date, in: ...DemoClock.latest()).labelsHidden()
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.tasteFont(15, .medium).padding(14).card(16, shadow: false)
+                    options(tr("首次判断", "First photo"), selection: $first)
                     if first == .unclear {
-                        Toggle("仍在进食", isOn: $continuing).toggleStyle(.switch)
+                        Toggle(tr("仍在进食", "Still eating"), isOn: $continuing).toggleStyle(.switch)
                         if continuing {
-                            thumbnail(sample.alternate).accessibilityLabel("补拍照片")
-                            options("补拍判断", selection: $second)
+                            thumbnail(sample.alternate).accessibilityLabel(tr("补拍照片", "Retake photo"))
+                            options(tr("补拍判断", "Retake result"), selection: $second)
                         }
                     }
                 }.disabled(busy || active).padding(20)
             }
             VStack(spacing: 10) {
-                if !message.isEmpty || active {
-                    Text(message.isEmpty ? "本餐已触发，请先结束本餐再模拟下一餐。" : message)
-                        .font(.system(size: 14, weight: .medium))
+                if feedback != nil || active {
+                    Text(feedback?.text ?? tr("本餐已触发，请先结束本餐再模拟下一餐。", "End this meal before starting another."))
+                        .tasteFont(14, .medium).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(Palette.light, in: RoundedRectangle(cornerRadius: 12))
                 }
                 if recording != nil {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text("正在分析戒指数据…").font(.footnote)
+                        Text(tr("正在分析戒指数据…", "Analyzing ring data…")).font(.footnote)
                         Spacer()
-                        Button("取消") { recording = nil; busy = false }
+                        Button(tr("取消", "Cancel")) { recording = nil; busy = false }
                     }
                 } else {
                     if !active && CoreMLMotion.available {
                         Button { importing = true } label: {
-                            Label("用戒指 CSV 识别", systemImage: "waveform")
+                            Label(tr("用戒指 CSV 识别", "Analyze ring CSV"), systemImage: "waveform")
                         }.buttonStyle(FilledAction()).disabled(busy)
                     }
                     Button {
@@ -213,23 +242,23 @@ struct DemoPanel: View {
                         busy = true
                         Task { await capture(event) }
                     } label: {
-                        Label(active ? "再次触发同一餐" : "回放示例分数", systemImage: "play.fill")
+                        Label(active ? tr("再次触发同一餐", "Trigger this meal again") : tr("回放示例分数", "Replay sample scores"), systemImage: "play.fill")
                             .frame(maxWidth: .infinity, minHeight: 40)
                     }.buttonStyle(.plain).foregroundStyle(Palette.green).frame(maxWidth: .infinity, minHeight: 46)
                         .card(23, shadow: false).disabled(busy)
                 }
                 HStack {
                     if active {
-                        Button("结束本餐") {
+                        Button(tr("结束本餐", "End meal")) {
                             session.end()
                             active = false
-                            message = "本餐已结束，可以模拟下一餐。"
+                            feedback = .result(.ended, nil)
                             date = DemoClock.nextMeal(after: date)
                         }.foregroundStyle(Palette.green)
                     }
                     Spacer()
-                    Button("返回演示日志") { dismiss() }.disabled(busy)
-                }.buttonStyle(.plain).tasteFont(15, .medium).frame(height: 44)
+                    Button(tr("返回演示日志", "Back to demo journal")) { dismiss() }.disabled(busy)
+                }.buttonStyle(.plain).tasteFont(15, .medium).frame(minHeight: 44)
             }.padding(.horizontal, 20).padding(.bottom, 16)
         }
         .interactiveDismissDisabled(busy)
@@ -237,9 +266,9 @@ struct DemoPanel: View {
             switch result {
             case .success(let url):
                 busy = true
-                message = ""
+                feedback = nil
                 recording = url
-            case .failure(let error): message = error.localizedDescription
+            case .failure: feedback = .readFailure
             }
         }
         .task(id: recording) {
@@ -260,7 +289,7 @@ struct DemoPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: 15, weight: .semibold))
             Picker(title, selection: selection) {
-                ForEach(Verdict.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
+                ForEach(Verdict.allCases, id: \.self) { value in Text(value.displayName).tag(value) }
             }.pickerStyle(.segmented).controlSize(.large).labelsHidden()
         }.padding(16).card(16, shadow: false)
     }
@@ -270,36 +299,71 @@ struct DemoPanel: View {
             let report = try await RingRecording.analyze(url)
             try Task.checkCancellation()
             if let first = report.first, let event = first.event {
-                let seconds = Double(first.milliseconds - report.start) / 1000
-                let summary = String(format: "第 %.2f 秒触发，得分 %.3f。", seconds, first.score)
-                await capture(event, summary: summary)
+                await capture(event, report: report)
             } else {
-                message = String(format: "共 %d 个窗口，最高分 %.3f，未触发拍摄。", report.count, report.peak)
+                feedback = .noTrigger(report)
             }
         } catch {
             guard !Task.isCancelled else { return }
-            message = error.localizedDescription
+            feedback = .analysisFailed(error as? RingError)
         }
         recording = nil
         busy = false
     }
 
-    private func capture(_ event: MealEvent, summary: String = "") async {
+    private func capture(_ event: MealEvent, report: RingRecording.Report? = nil) async {
         defer { busy = false; active = session.active }
         do {
             let camera = DemoCamera(sample: sample, date: min(date, DemoClock.latest()))
             let result = try await session.handle(event, camera: camera,
                 verifier: ScriptedVerifier(first: first, second: second), stillEating: { continuing })
-            switch result {
-            case .saved(let meal, let count):
-                model.added(meal)
-                message = (count == 2 ? "补拍 1 次后" : "") + "已保存 1 张照片，时间为 " + meal.date.clock + "。"
-            case .discarded(let verdict, let count):
-                message = (count == 2 ? "已补拍 1 次，" : "") + verdict.rawValue + "，未保存照片。"
-            case .duplicate: message = "本餐已处理。"
-            case .ended: message = "本餐已结束。"
-            }
-            message = summary + message
-        } catch { message = error.localizedDescription }
+            if case .saved(let meal, _) = result { model.added(meal) }
+            feedback = .result(result, report)
+        } catch {
+            feedback = .captureFailed(error as? PhotoError)
+        }
+    }
+}
+
+private enum DemoFeedback {
+    case result(CaptureResult, RingRecording.Report?)
+    case noTrigger(RingRecording.Report)
+    case readFailure
+    case analysisFailed(RingError?)
+    case captureFailed(PhotoError?)
+
+    var text: String {
+        switch self {
+        case .readFailure:
+            return tr("无法读取文件，请重新选择。", "Could not open the file. Choose it again.")
+        case .analysisFailed(let error):
+            return error?.errorDescription ?? tr("无法分析戒指数据。", "Could not analyze the ring data.")
+        case .captureFailed(let error):
+            return error?.errorDescription ?? tr("无法保存模拟照片。", "Could not save the demo photo.")
+        case .noTrigger(let report):
+            return String(format: tr("共 %d 个窗口，最高分 %.3f，未触发拍摄。",
+                                     "Windows %d · Peak %.3f. No capture triggered."),
+                          locale: AppLanguage.current.locale, report.count, report.peak)
+        case .result(let result, let report):
+            let detail = description(of: result)
+            guard let report, let first = report.first else { return detail }
+            let seconds = Double(first.milliseconds - report.start) / 1000
+            return String(format: tr("第 %.2f 秒触发，得分 %.3f。", "Triggered at %.2f s with a score of %.3f. "),
+                          locale: AppLanguage.current.locale, seconds, first.score) + detail
+        }
+    }
+
+    private func description(of result: CaptureResult) -> String {
+        switch result {
+        case .saved(let meal, let attempts):
+            attempts == 2
+                ? tr("补拍 1 次后已保存照片，时间为 \(meal.date.clock)。", "Retake saved at \(meal.date.clock).")
+                : tr("已保存 1 张照片，时间为 \(meal.date.clock)。", "Photo saved at \(meal.date.clock).")
+        case .discarded(let verdict, let attempts):
+            (attempts == 2 ? tr("已补拍 1 次，", "Retook the photo. ") : "")
+                + verdict.displayName + tr("，未保存照片。", ". No photo saved.")
+        case .duplicate: tr("本餐已处理。", "This meal has already been processed.")
+        case .ended: tr("本餐已结束，可以模拟下一餐。", "Meal ended. You can start another.")
+        }
     }
 }

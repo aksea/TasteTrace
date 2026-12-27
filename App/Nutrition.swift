@@ -8,6 +8,13 @@ protocol MealAnalyzing: Sendable {
 enum FoodGroup: String, Codable, CaseIterable, Identifiable {
     case carbs = "碳水", protein = "蛋白质", vegetables = "蔬菜"
     var id: Self { self }
+    var title: String {
+        switch self {
+        case .carbs: tr(rawValue, "Carbs")
+        case .protein: tr(rawValue, "Protein")
+        case .vegetables: tr(rawValue, "Veggies")
+        }
+    }
 }
 
 struct Food: Identifiable, Equatable, Codable {
@@ -16,6 +23,9 @@ struct Food: Identifiable, Equatable, Codable {
     var group: FoodGroup
     var grams: Int?
     var kcal: Int?
+    var englishName: String?
+
+    var displayName: String { tr(name, englishName ?? name) }
 }
 
 struct Intake {
@@ -29,7 +39,7 @@ struct Intake {
     }
 
     func names(in group: FoodGroup? = nil) -> String {
-        foods.filter { group == nil || $0.group == group }.map(\.name).joined(separator: "、")
+        foods.filter { group == nil || $0.group == group }.map(\.displayName).joined(separator: tr("、", ", "))
     }
 }
 

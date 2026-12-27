@@ -91,6 +91,8 @@ struct HomeTests {
         let foods = [Food(name: "番茄炒蛋", group: .protein), Food(name: "西红柿", group: .vegetables),
                      Food(name: "米饭", group: .carbs), Food(name: "鸡蛋", group: .protein)]
         #expect(FoodSticker.matching(foods) == [.rice, .tomato, .egg])
+        #expect(FoodSticker.matching([Food(name: "Scrambled eggs with rice", group: .protein)]) == [.rice, .egg])
+        #expect(FoodSticker.matching([Food(name: "Eggplant", group: .vegetables)]).isEmpty)
         #expect(FoodSticker.matching([]).isEmpty)
         #expect(FoodSticker.matching([Food(name: "燕麦", group: .carbs)]).isEmpty)
         #expect(FoodSticker.matching([Food(name: "鱼香肉丝和胡萝卜", group: .protein)]).isEmpty)

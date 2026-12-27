@@ -18,24 +18,27 @@ struct MealTile: View {
                             .overlay { MealPhoto(url: meal.url, fill: true) }
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
-                    }.accessibilityLabel("查看" + meal.date.clock + "的照片")
+                    }.accessibilityLabel(tr("查看\(meal.date.clock)的照片", "View photo from \(meal.date.clock)"))
                 }
             }.frame(minHeight: 44)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(flow.isDemo ? "本餐分析" : (Calendar.current.isDateInToday(meal.date) ? "今天吃了什么" : "这天吃了什么")).tasteFont(17, .bold)
+                    Text(flow.isDemo ? tr("本餐分析", "Meal analysis")
+                         : Calendar.current.isDateInToday(meal.date) ? tr("今天吃了什么", "What I ate today")
+                         : tr("这天吃了什么", "What I ate"))
+                        .tasteFont(17, .bold).multilineTextAlignment(.leading)
                     Spacer()
                     Button { flow.push(.analysis(meal)) } label: {
-                        Text(flow.isDemo ? "示例  ·  可编辑" : "查看分析  ›").tasteFont(13, .medium).foregroundStyle(Palette.green)
+                        Text(flow.isDemo ? tr("示例  ·  可编辑", "Edit example") : tr("查看分析  ›", "View analysis  ›")).tasteFont(13, .medium).foregroundStyle(Palette.green)
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }
-                }.padding(.horizontal, 4)
+                }.lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 4)
                 if info.foods.isEmpty {
                     Button { flow.photo = meal } label: {
                         Color.clear.aspectRatio(1.65, contentMode: .fit)
                             .overlay { MealPhoto(url: meal.url, fill: true) }
                             .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }.accessibilityLabel("查看完整照片")
+                    }.accessibilityLabel(tr("查看完整照片", "View full photo"))
                 } else {
                     Button { flow.push(.analysis(meal)) } label: {
                         VStack(spacing: 8) {
@@ -43,7 +46,8 @@ struct MealTile: View {
                                 let names = info.names(in: group)
                                 HStack(spacing: 12) {
                                     Capsule().fill(group.color).frame(width: 6, height: 22)
-                                    Text(group.rawValue).frame(minWidth: 71, alignment: .leading)
+                                    Text(group.title).lineLimit(1).minimumScaleFactor(0.72)
+                                        .frame(width: AppLanguage.current == .english ? 88 : 71, alignment: .leading)
                                     Text(names.isEmpty ? "—" : names).frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .tasteFont(14, .semibold).multilineTextAlignment(.leading)
@@ -55,12 +59,12 @@ struct MealTile: View {
                 }
                 if info.hasValue {
                     Button { flow.push(.breakdown(meal)) } label: {
-                        Text((info.incomplete ? "已填写 " : "本餐估算 ") + "\(info.kcal) kcal")
+                        Text((info.incomplete ? tr("已填写 ", "Logged ") : tr("本餐估算 ", "Estimated ")) + "\(info.kcal) kcal")
                             .tasteFont(13, .medium).foregroundStyle(Palette.green)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.padding(.horizontal, 4)
                 } else if !info.foods.isEmpty && !flow.isDemo {
-                    Text("热量待核对").tasteFont(13).foregroundStyle(Palette.muted).padding(6)
+                    Text(tr("热量待核对", "Calories to review")).tasteFont(13).foregroundStyle(Palette.muted).padding(6)
                 }
             }.padding(.horizontal, 16).padding(.top, 5).padding(.bottom, 9).card()
         }
@@ -79,7 +83,7 @@ struct MealPhoto: View {
                 Image(decorative: image, scale: 1)
                     .resizable().aspectRatio(contentMode: fill ? .fill : .fit)
             } else if failed {
-                Label("照片无法读取", systemImage: "photo").foregroundStyle(Palette.muted)
+                Label(tr("照片无法读取", "Can’t load photo"), systemImage: "photo").foregroundStyle(Palette.muted)
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -111,27 +115,29 @@ struct DetailPanel: View {
         VStack(spacing: 14) {
             PanelHeading(title: meal.date.dayLabel + "  " + meal.date.clock)
             if FileManager.default.fileExists(atPath: second.path) {
-                Picker("餐前餐后", selection: $after) {
-                    Text("餐前").tag(false)
-                    Text("餐后").tag(true)
+                Picker(tr("餐前餐后", "Meal photos"), selection: $after) {
+                    Text(tr("餐前", "Before")).tag(false)
+                    Text(tr("餐后", "After")).tag(true)
                 }.pickerStyle(.segmented).labelsHidden()
             }
             Spacer()
             MealPhoto(url: after ? second : meal.url)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
             Spacer()
-            Text(flow.isDemo ? "演示照片" : (meal.origin == .imported ? "本地导入" : "设备拍摄")).tasteFont(14).foregroundStyle(Palette.muted)
+            Text(flow.isDemo ? tr("演示照片", "Demo photo")
+                 : meal.origin == .imported ? tr("本地导入", "Imported photo") : tr("设备拍摄", "Device photo"))
+                .tasteFont(14).foregroundStyle(Palette.muted)
             Button(role: .destructive) { deleting = true } label: {
-                Label("删除记录", systemImage: "trash").foregroundStyle(.red).frame(height: 44)
+                Label(tr("删除记录", "Delete meal"), systemImage: "trash").foregroundStyle(.red).frame(height: 44)
             }.buttonStyle(.plain).frame(maxWidth: .infinity).card(14, shadow: false)
         }.padding(18)
-        .alert("删除这条餐食记录？", isPresented: $deleting) {
-            Button("删除", role: .destructive) {
+        .alert(tr("删除这条餐食记录？", "Delete this meal?"), isPresented: $deleting) {
+            Button(tr("删除", "Delete"), role: .destructive) {
                 dismiss()
                 model.delete(meal)
                 if !model.meals.contains(meal) { flow.journal() }
             }
-            Button("取消", role: .cancel) {}
-        } message: { Text("餐前、餐后照片副本和食物明细将一起删除，原图会保留。") }
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+        } message: { Text(tr("餐前、餐后照片副本和食物明细将一起删除，原图会保留。", "This removes the saved photos and food details. Your original photos are kept.")) }
     }
 }

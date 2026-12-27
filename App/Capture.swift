@@ -4,6 +4,14 @@ enum Verdict: String, CaseIterable {
     case clear = "食物清晰"
     case absent = "没有食物"
     case unclear = "画面模糊"
+
+    var displayName: String {
+        switch self {
+        case .clear: tr(rawValue, "Clear")
+        case .absent: tr(rawValue, "No food")
+        case .unclear: tr(rawValue, "Blurry")
+        }
+    }
 }
 
 protocol MealCamera: Sendable {

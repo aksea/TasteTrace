@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension DayTotal {
+    @MainActor var calendarLabel: String {
+        tr("\(date.dayLabel)，\(mealCount) 条记录",
+           "\(date.dayLabel), \(mealCount) \(mealCount == 1 ? "meal" : "meals")")
+    }
+}
+
 struct FoodRing: View {
     let intake: Intake
     let recorded: Bool
@@ -25,9 +32,10 @@ struct FoodLegend: View {
     var body: some View {
         HStack(spacing: showBlank ? 10 : 2) {
             ForEach(FoodGroup.allCases) { group in
-                key(group == .protein ? (showBlank ? "蛋白质类" : "蛋白") : group.rawValue, group.color)
+                let protein = showBlank ? tr("蛋白质类", "Protein") : tr("蛋白", "Protein")
+                key(group == .protein ? protein : group.title, group.color)
             }
-            if showBlank { key("暂无记录", Palette.line) }
+            if showBlank { key(tr("暂无记录", "No meals"), Palette.line) }
         }.tasteFont(11).foregroundStyle(Palette.muted)
             .minimumScaleFactor(0.82)
             .frame(maxWidth: showBlank ? 320 : .infinity, alignment: .leading)
@@ -36,7 +44,7 @@ struct FoodLegend: View {
     private func key(_ name: String, _ color: Color) -> some View {
         HStack(spacing: 3) {
             Circle().fill(color).frame(width: 6, height: 6)
-            Text(name)
+            Text(name).lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -55,28 +63,28 @@ struct CalendarPanel: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            PanelHeading(title: "选择日期") { flow.back() }
+            PanelHeading(title: tr("选择日期", "Choose date")) { flow.back() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 0) {
-                        Text(month.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).year().month(.wide)))
-                            .tasteFont(19, .bold)
+                        Text(month.formatted(.dateTime.locale(AppLanguage.current.locale).year().month(.wide)))
+                            .tasteFont(19, .bold).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer()
                         move(-1)
                         move(1).disabled(calendar.isDate(month, equalTo: flow.lastDay(in: model), toGranularity: .month))
                     }.padding(.leading, 12).padding(.trailing, 6).padding(.top, 16)
                     monthView.padding(.leading, 4).padding(.trailing, 22)
-                    Text("圆环 · 食物类别热量构成")
+                    Text(tr("圆环 · 食物类别热量构成", "Calories by food group"))
                         .tasteFont(12).foregroundStyle(Palette.muted).padding(.top, 18)
                     FoodLegend(showBlank: true)
                 }.padding(.bottom, 12)
             }
             HStack(spacing: 28) {
-                Button("今天") {
+                Button(tr("今天", "Today")) {
                     selected = .now
                     month = calendar.dateInterval(of: .month, for: selected)?.start ?? selected
                 }.tasteFont(16, .medium).foregroundStyle(Palette.green).frame(minWidth: 64, minHeight: 44)
-                Button(flow.choosingEnergyDate ? "查看热量" : "查看记录") {
+                Button(flow.choosingEnergyDate ? tr("查看热量", "View calories") : tr("查看记录", "View journal")) {
                     flow.selectDay(selected, model: model)
                 }.buttonStyle(FilledAction())
                     .accessibilityValue(selected.dayLabel)
@@ -91,8 +99,10 @@ struct CalendarPanel: View {
         let latest = flow.lastDay(in: model)
         let offset = calendar.component(.weekday, from: month) - 1
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 4) {
-            ForEach(["日","一","二","三","四","五","六"], id: \.self) {
-                Text($0).tasteFont(13, .medium).foregroundStyle(Palette.muted).frame(minHeight: 23)
+            ForEach([tr("日", "Sun"), tr("一", "Mon"), tr("二", "Tue"), tr("三", "Wed"),
+                     tr("四", "Thu"), tr("五", "Fri"), tr("六", "Sat")], id: \.self) {
+                Text($0).tasteFont(13, .medium).foregroundStyle(Palette.muted)
+                    .lineLimit(1).minimumScaleFactor(0.7).frame(minHeight: 23)
             }
             ForEach(0..<offset, id: \.self) { _ in Color.clear.frame(height: 1) }
             ForEach(days) { day in
@@ -108,7 +118,7 @@ struct CalendarPanel: View {
                     }.frame(width: 36, height: 36)
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }.disabled(future)
-                    .accessibilityLabel(day.date.dayLabel + "，\(day.mealCount) 条记录")
+                    .accessibilityLabel(day.calendarLabel)
                     .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
@@ -124,6 +134,6 @@ struct CalendarPanel: View {
         } label: {
             Image(systemName: delta > 0 ? "chevron.right" : "chevron.left").tasteFont(14, .medium)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
-        }.foregroundStyle(Palette.green).accessibilityLabel(delta > 0 ? "下个月" : "上个月")
+        }.foregroundStyle(Palette.green).accessibilityLabel(delta > 0 ? tr("下个月", "Next month") : tr("上个月", "Previous month"))
     }
 }

@@ -18,6 +18,23 @@ final class RingLink: NSObject, ObservableObject {
         case awaiting = "已连接，等待第一包数据"
         case receiving = "正在接收数据"
         case stopping = "正在断开"
+
+        var displayName: String {
+            let english = switch self {
+            case .idle: "Not connected"
+            case .waiting: "Checking Bluetooth"
+            case .scanning: "Searching for rings…"
+            case .connecting: "Connecting…"
+            case .services: "Finding ring services…"
+            case .channels: "Checking data channels…"
+            case .subscribing: "Enabling notifications…"
+            case .starting: "Waiting for confirmation…"
+            case .awaiting: "Connected. Waiting for data…"
+            case .receiving: "Receiving data"
+            case .stopping: "Disconnecting…"
+            }
+            return tr(rawValue, english)
+        }
     }
 
     struct Device: Identifiable {
@@ -38,12 +55,16 @@ final class RingLink: NSObject, ObservableObject {
 
     @Published private(set) var phase = Phase.idle
     @Published private(set) var devices: [Device] = []
-    @Published private(set) var displayName = "智能戒指"
-    @Published private(set) var notice: String?
+    @Published private var connectedName: String?
+    @Published private(set) var notice: Notice?
     @Published private(set) var stats = Stats()
     @Published private(set) var score: Double?
     @Published private(set) var detected = false
-    @Published private(set) var inferenceIssue: String?
+    @Published private(set) var inferenceIssue: Notice?
+
+    var displayName: String {
+        Self.deviceLabel(connected: connectedName, advertised: phase == .connecting ? nil : scannedName)
+    }
 
     private var central: CBCentralManager?
     private var found: [UUID: CBPeripheral] = [:]
@@ -65,7 +86,7 @@ final class RingLink: NSObject, ObservableObject {
         if let value = connected?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
             return value
         }
-        return advertised ?? "智能戒指"
+        return advertised ?? tr("智能戒指", "Smart ring")
     }
 
     func scan() {
@@ -93,7 +114,7 @@ final class RingLink: NSObject, ObservableObject {
             link.central?.stopScan()
             link.phase = .idle
             if link.devices.isEmpty {
-                link.notice = "没找到戒指。请唤醒戒指，确认 M5 或其他手机已断开，再试一次。"
+                link.notice = .noDevice
             }
         }
     }
@@ -110,7 +131,7 @@ final class RingLink: NSObject, ObservableObject {
         found.removeAll()
         peripheral.delegate = self
         phase = .connecting
-        deadline(seconds: 12) { $0.fail("连接超时，请检查戒指是否已被其他设备连接。") }
+        deadline(seconds: 12) { $0.fail(.connectionTimeout) }
         central.connect(peripheral)
     }
 
@@ -122,7 +143,7 @@ final class RingLink: NSObject, ObservableObject {
         finish()
     }
 
-    private func fail(_ reason: String, sendStop: Bool = true) {
+    private func fail(_ reason: Notice, sendStop: Bool = true) {
         notice = reason
         finish(sendStop: sendStop)
     }
@@ -138,7 +159,7 @@ final class RingLink: NSObject, ObservableObject {
             phase = .stopping
             peer.writeValue(RG101.stop, for: rx, type: .withResponse)
             deadline(seconds: 2) { link in
-                if link.notice == nil { link.notice = "停流写入超时，已断开连接。" }
+                if link.notice == nil { link.notice = .stopTimeout }
                 link.disconnect()
             }
         } else {
@@ -155,7 +176,7 @@ final class RingLink: NSObject, ObservableObject {
         startWritePending = false
         peer = nil
         scannedName = nil
-        displayName = Self.deviceLabel(connected: nil, advertised: nil)
+        connectedName = nil
         rx = nil
         tx = nil
         phase = .idle
@@ -173,7 +194,7 @@ final class RingLink: NSObject, ObservableObject {
     private func checkFlow() {
         deadline(seconds: 1) { link in
             if link.lastPacket.duration(to: .now) > .milliseconds(3500) {
-                link.fail("超过 3.5 秒没有收到有效 IMU 数据，请重新连接。")
+                link.fail(.streamTimeout)
             } else {
                 link.checkFlow()
             }
@@ -190,7 +211,7 @@ final class RingLink: NSObject, ObservableObject {
 
     private func startInference() {
         guard CoreMLMotion.available else {
-            inferenceIssue = "未打包模型，仍可查看传感器读数。"
+            inferenceIssue = .missingModel
             return
         }
         let (input, output) = AsyncStream<RG101Stream.Batch>.makeStream(bufferingPolicy: .bufferingOldest(64))
@@ -221,7 +242,7 @@ final class RingLink: NSObject, ObservableObject {
     private func inferenceFailed(token: Int) {
         guard generation == token else { return }
         endInference()
-        inferenceIssue = "识别暂不可用，仍在接收数据。可断开后重试。"
+        inferenceIssue = .inferenceFailed
     }
 
     private func receive(_ packet: RG101.Packet) {
@@ -236,7 +257,7 @@ final class RingLink: NSObject, ObservableObject {
         }
         if let rate = stream.rate, !(180...220).contains(rate), feed != nil {
             endInference()
-            inferenceIssue = "实测采样率偏离 200 Hz，已暂停识别。请检查固件。"
+            inferenceIssue = .unexpectedRate
         }
         if case .dropped = feed?.yield(batch) { inferenceFailed(token: generation) }
         if first || batch.interrupted || lastDisplay.duration(to: .now) >= .milliseconds(100) {
@@ -254,12 +275,12 @@ extension RingLink: @preconcurrency CBCentralManagerDelegate {
         switch central.state {
         case .poweredOn:
             if phase == .waiting { startScan(central) }
-        case .unauthorized: fail("请在系统设置中允许 TasteTrace 使用蓝牙。")
-        case .poweredOff: fail("蓝牙已关闭，请打开蓝牙后重试。")
-        case .unsupported: fail("此设备不支持蓝牙低功耗连接，请使用真机。")
+        case .unauthorized: fail(.unauthorized)
+        case .poweredOff: fail(.poweredOff)
+        case .unsupported: fail(.unsupported)
         case .unknown, .resetting:
-            if phase != .waiting { fail("蓝牙连接已重置，请重试。") }
-        @unknown default: fail("蓝牙暂不可用。")
+            if phase != .waiting { fail(.reset) }
+        @unknown default: fail(.unavailable)
         }
     }
 
@@ -281,21 +302,21 @@ extension RingLink: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard peripheral === peer, phase == .connecting else { return }
-        displayName = Self.deviceLabel(connected: peripheral.name, advertised: scannedName)
+        connectedName = peripheral.name
         phase = .services
-        deadline(seconds: 10) { $0.fail("戒指服务发现或通知订阅超时。") }
+        deadline(seconds: 10) { $0.fail(.setupTimeout) }
         peripheral.discoverServices([CBUUID(string: RG101.service)])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         guard peripheral === peer else { return }
-        fail(error?.localizedDescription ?? "连接失败，请靠近戒指再试。")
+        fail(.connectionFailed(error))
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
         guard peripheral === peer else { return }
-        if phase != .stopping { notice = error?.localizedDescription ?? "戒指已断开，请重新扫描。" }
+        if phase != .stopping { notice = .disconnected(error) }
         endInference()
         disconnect()
     }
@@ -304,13 +325,13 @@ extension RingLink: @preconcurrency CBCentralManagerDelegate {
 extension RingLink: @preconcurrency CBPeripheralDelegate {
     func peripheralDidUpdateName(_ peripheral: CBPeripheral) {
         guard peripheral === peer, peripheral.state == .connected, phase != .connecting else { return }
-        displayName = Self.deviceLabel(connected: peripheral.name, advertised: scannedName)
+        connectedName = peripheral.name
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === peer, phase == .services else { return }
         guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == CBUUID(string: RG101.service) })
-        else { fail("没有找到戒指的 Nordic UART 服务。"); return }
+        else { fail(.missingService); return }
         phase = .channels
         peripheral.discoverCharacteristics([CBUUID(string: RG101.rx), CBUUID(string: RG101.tx)], for: service)
     }
@@ -318,15 +339,15 @@ extension RingLink: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard peripheral === peer, phase == .channels else { return }
         guard scannedName != nil || RG101.ringName(peripheral.name) != nil else {
-            fail("无法确认 RR_ 戒指名称，未发送采集指令。请唤醒戒指后重新扫描。")
+            fail(.unverifiedName)
             return
         }
-        displayName = Self.deviceLabel(connected: peripheral.name, advertised: scannedName)
+        connectedName = peripheral.name
         guard error == nil,
               let rx = service.characteristics?.first(where: { $0.uuid == CBUUID(string: RG101.rx) }),
               let tx = service.characteristics?.first(where: { $0.uuid == CBUUID(string: RG101.tx) }),
               rx.properties.contains(.write), tx.properties.contains(.notify)
-        else { fail("戒指缺少可写 RX 或可通知 TX 通道。"); return }
+        else { fail(.missingChannels); return }
         self.rx = rx
         self.tx = tx
         phase = .subscribing
@@ -336,10 +357,10 @@ extension RingLink: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
                     error: Error?) {
         guard peripheral === peer, characteristic === tx, phase != .stopping else { return }
-        guard error == nil, characteristic.isNotifying else { fail("无法订阅戒指通知。"); return }
+        guard error == nil, characteristic.isNotifying else { fail(.subscriptionFailed); return }
         guard phase == .subscribing, let rx else { return }
         phase = .starting
-        deadline(seconds: 7) { $0.fail("戒指未确认 IMU 启动，请检查固件版本和连接状态。") }
+        deadline(seconds: 7) { $0.fail(.startTimeout) }
         startWritePending = true
         peripheral.writeValue(RG101.start, for: rx, type: .withResponse)
     }
@@ -351,10 +372,10 @@ extension RingLink: @preconcurrency CBPeripheralDelegate {
         if startWritePending {
             startWritePending = false
             if let error, phase != .stopping {
-                fail("启动指令写入失败。\(error.localizedDescription)", sendStop: false)
+                fail(.startFailed(error), sendStop: false)
             }
         } else if phase == .stopping {
-            if error != nil { notice = "停流指令写入失败，已断开连接。" }
+            if error != nil { notice = .stopFailed }
             disconnect()
         }
     }
@@ -362,23 +383,23 @@ extension RingLink: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral === peer, characteristic === tx,
               [.starting, .awaiting, .receiving].contains(phase) else { return }
-        guard error == nil, let value = characteristic.value else { fail("读取戒指通知失败。"); return }
+        guard error == nil, let value = characteristic.value else { fail(.readFailed); return }
         do {
             switch try RG101.decode(value) {
             case .acknowledgement(let result) where phase == .starting:
                 guard result == 0 else {
-                    fail(String(format: "戒指拒绝启动 IMU，返回码 0x%04X。", result), sendStop: false)
+                    fail(.rejected(result), sendStop: false)
                     return
                 }
                 stream = RG101Stream()
                 badPackets = 0
                 phase = .awaiting
-                deadline(seconds: 5) { $0.fail("戒指已确认启动，但没有收到完整的 IMU 数据包。") }
+                deadline(seconds: 5) { $0.fail(.noPacket) }
             case .imu(let packet): receive(packet)
             default: break
             }
         } catch RG101.ParseError.invalidAck {
-            fail("启动确认包格式不符，请检查戒指固件。")
+            fail(.invalidAck)
         } catch {
             badPackets += 1
             stream.interrupt()
@@ -386,6 +407,102 @@ extension RingLink: @preconcurrency CBPeripheralDelegate {
             stats.interruptions = stream.interruptions
             stats.continuous = 0
             score = nil
+        }
+    }
+}
+
+// Keep the reason until display so a language change also updates pending alerts.
+extension RingLink {
+    enum Notice {
+        case noDevice, connectionTimeout, stopTimeout, streamTimeout
+        case missingModel, inferenceFailed, unexpectedRate
+        case unauthorized, poweredOff, unsupported, reset, unavailable
+        case setupTimeout, missingService, unverifiedName, missingChannels
+        case subscriptionFailed, startTimeout, stopFailed, readFailed, noPacket, invalidAck
+        case connectionFailed(Error?), disconnected(Error?), startFailed(Error), rejected(UInt16)
+
+        var text: String {
+            switch self {
+            case .noDevice:
+                tr("没找到戒指。请唤醒戒指，确认 M5 或其他手机已断开，再试一次。",
+                   "No ring found. Wake it and disconnect it from the M5 or other phones, then scan again.")
+            case .connectionTimeout:
+                tr("连接超时，请检查戒指是否已被其他设备连接。",
+                   "Connection timed out. Check if another device is connected to the ring.")
+            case .stopTimeout:
+                tr("停流写入超时，已断开连接。",
+                   "The stop command timed out. The ring has been disconnected.")
+            case .streamTimeout:
+                tr("超过 3.5 秒没有收到有效 IMU 数据，请重新连接。",
+                   "No valid IMU data for 3.5 seconds. Reconnect the ring.")
+            case .missingModel:
+                tr("未打包模型，仍可查看传感器读数。",
+                   "No model installed. Sensor readings are still available.")
+            case .inferenceFailed:
+                tr("识别暂不可用，仍在接收数据。可断开后重试。",
+                   "Detection unavailable. The ring is still streaming. Reconnect to retry.")
+            case .unexpectedRate:
+                tr("实测采样率偏离 200 Hz，已暂停识别。请检查固件。",
+                   "Detection paused. The sample rate is outside the expected 200 Hz range. Check the firmware.")
+            case .unauthorized:
+                tr("请在系统设置中允许 TasteTrace 使用蓝牙。",
+                   "Allow TasteTrace to use Bluetooth in Settings.")
+            case .poweredOff:
+                tr("蓝牙已关闭，请打开蓝牙后重试。",
+                   "Turn on Bluetooth and try again.")
+            case .unsupported:
+                tr("此设备不支持蓝牙低功耗连接，请使用真机。",
+                   "Use a physical device that supports Bluetooth Low Energy.")
+            case .reset:
+                tr("蓝牙连接已重置，请重试。",
+                   "Bluetooth was reset. Try again.")
+            case .unavailable:
+                tr("蓝牙暂不可用。",
+                   "Bluetooth is unavailable.")
+            case .setupTimeout:
+                tr("戒指服务发现或通知订阅超时。",
+                   "Ring setup timed out. Reconnect the ring.")
+            case .missingService:
+                tr("没有找到戒指的 Nordic UART 服务。",
+                   "Nordic UART Service not found on this ring.")
+            case .unverifiedName:
+                tr("无法确认 RR_ 戒指名称，未发送采集指令。请唤醒戒指后重新扫描。",
+                   "Could not verify the RR_ ring name. Wake the ring and scan again.")
+            case .missingChannels:
+                tr("戒指缺少可写 RX 或可通知 TX 通道。",
+                   "The ring lacks a writable RX or a TX channel with notifications.")
+            case .subscriptionFailed:
+                tr("无法订阅戒指通知。",
+                   "Could not enable ring notifications.")
+            case .startTimeout:
+                tr("戒指未确认 IMU 启动，请检查固件版本和连接状态。",
+                   "No IMU start confirmation. Check the firmware and connection.")
+            case .stopFailed:
+                tr("停流指令写入失败，已断开连接。",
+                   "Could not send the stop command. The ring has been disconnected.")
+            case .readFailed:
+                tr("读取戒指通知失败。",
+                   "Could not read a ring notification.")
+            case .noPacket:
+                tr("戒指已确认启动，但没有收到完整的 IMU 数据包。",
+                   "The ring started, but no complete IMU packet arrived.")
+            case .invalidAck:
+                tr("启动确认包格式不符，请检查戒指固件。",
+                   "Invalid start confirmation. Check the ring firmware.")
+            case .connectionFailed(let error):
+                tr("连接失败，请靠近戒指再试。", "Connection failed. Move closer to the ring and retry.") + code(error)
+            case .disconnected(let error):
+                tr("戒指已断开，请重新扫描。", "Ring disconnected. Scan again.") + code(error)
+            case .startFailed(let error):
+                tr("启动指令写入失败。", "Could not send the start command.") + code(error)
+            case .rejected(let result):
+                String(format: tr("戒指拒绝启动 IMU，返回码 0x%04X。", "The ring rejected IMU start (0x%04X)."), result)
+            }
+        }
+
+        private func code(_ error: Error?) -> String {
+            guard let error else { return "" }
+            return " (\((error as NSError).code))"
         }
     }
 }

@@ -1,5 +1,20 @@
 import SwiftUI
 
+enum AppLanguage: String, CaseIterable, Sendable {
+    case chinese = "zh-Hans", english = "en"
+
+    static let key = "TasteTrace.language"
+    static var current: Self {
+        UserDefaults.standard.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .chinese
+    }
+    var locale: Locale { Locale(identifier: self == .english ? "en_US" : "zh_CN") }
+}
+
+func tr(_ chinese: String, _ english: String) -> String {
+    AppLanguage.current == .english ? english : chinese
+}
+
+
 extension Color {
     init(rgb: Int) {
         self.init(red: Double((rgb >> 16) & 255) / 255,
@@ -29,7 +44,7 @@ extension FoodGroup {
 }
 
 enum JournalCopy {
-    static let addMeal = "补记一餐"
+    static var addMeal: String { tr("补记一餐", "Log a meal") }
 }
 
 extension Date {
@@ -45,16 +60,20 @@ extension Date {
 
     var dayLabel: String {
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: self)
+        if AppLanguage.current == .english {
+            let format = Date.FormatStyle.dateTime.locale(AppLanguage.current.locale).month(.abbreviated).day()
+            return formatted(Calendar.current.isDate(self, equalTo: .now, toGranularity: .year) ? format : format.year())
+        }
         let year = Calendar.current.isDate(self, equalTo: .now, toGranularity: .year) ? "" : "\(parts.year ?? 0)年"
         return "\(year)\(parts.month ?? 0)月\(parts.day ?? 0)日"
     }
 
     var mealName: String {
         switch Calendar.current.component(.hour, from: self) {
-        case 5..<11: "早餐"
-        case 11..<15: "午餐"
-        case 17..<22: "晚餐"
-        default: "加餐"
+        case 5..<11: tr("早餐", "Breakfast")
+        case 11..<15: tr("午餐", "Lunch")
+        case 17..<22: tr("晚餐", "Dinner")
+        default: tr("加餐", "Snack")
         }
     }
 }
@@ -92,7 +111,7 @@ struct PanelHeading: View {
                 Image(systemName: "xmark").font(.system(size: 15, weight: .medium))
                     .frame(width: 32, height: 32).background(Palette.light, in: Circle())
                     .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("关闭")
+            }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(tr("关闭", "Close"))
         }
     }
 }
@@ -107,7 +126,7 @@ struct BackHeading: View {
             Button { flow.back() } label: {
                 Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
                     .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
-            }.accessibilityLabel("返回")
+            }.accessibilityLabel(tr("返回", "Back"))
             Text(title).tasteFont(23, .bold).foregroundStyle(Palette.ink)
             Spacer(minLength: 6)
             if let done {
@@ -134,7 +153,7 @@ extension View {
         self.foregroundStyle(Palette.ink).tint(Palette.green)
             .background(Palette.paper.ignoresSafeArea())
             .environment(\.colorScheme, .light)
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, AppLanguage.current.locale)
     }
 
     func pageInsets() -> some View {

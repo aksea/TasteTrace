@@ -69,7 +69,7 @@ struct ImportPanel: View {
     var body: some View {
         VStack(spacing: 18) {
             let title = JournalCopy.addMeal
-            PanelHeading(title: before != nil && after == nil ? title + " · 已选照片" : title) {
+            PanelHeading(title: before != nil && after == nil ? title + tr(" · 已选照片", " · Photo selected") : title) {
                 if before == nil { flow.back() } else { discard = true }
             }
             ScrollView {
@@ -83,52 +83,54 @@ struct ImportPanel: View {
                             }
                             .padding(.leading, 7).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
                             .contentShape(Rectangle())
-                        }.accessibilityHint("修改拍摄日期和时间")
+                        }.accessibilityHint(tr("修改拍摄日期和时间", "Change the date and time the photo was taken"))
                         if let after {
                             VStack(alignment: .leading, spacing: 10) {
                                 preview(after, isAfter: true)
-                                Text("餐后照片已添加").tasteFont(12).foregroundStyle(Palette.muted)
+                                Text(tr("餐后照片已添加", "After-meal photo added")).tasteFont(12).foregroundStyle(Palette.muted)
                             }
                         } else {
                             VStack(spacing: 8) {
-                                Text("餐后").tasteFont(23, .bold)
+                                Text(tr("餐后", "After the meal")).tasteFont(23, .bold)
                                 sourceMenu(isAfter: true) {
-                                    Label("点击添加", systemImage: "photo").softAction().frame(width: 163)
+                                    Label(tr("点击添加", "Add photo"), systemImage: "photo").softAction().frame(width: 163)
                                 }
                             }.frame(maxWidth: .infinity, minHeight: 190).card(16, shadow: false)
                         }
                     } else {
                         sourceMenu(isAfter: false) {
-                            Text("选择一张眼镜或手机拍摄的照片")
+                            Text(tr("选择一张眼镜或手机拍摄的照片", "Choose a photo taken with your glasses or phone"))
                                 .tasteFont(15).multilineTextAlignment(.center)
                                 .padding(.horizontal, 14).padding(.top, 38)
                                 .frame(maxWidth: .infinity, minHeight: 190)
                                 .card().contentShape(Rectangle())
                         }
                         HStack(spacing: 10) {
-                            Button { choose(after: false, album: true) } label: { Text("从相册选择").softAction() }
-                            Button { choose(after: false, album: false) } label: { Text("从文件选择").softAction() }
+                            Button { choose(after: false, album: true) } label: { Text(tr("从相册选择", "From Photos")).softAction() }
+                            Button { choose(after: false, album: false) } label: { Text(tr("从文件选择", "From Files")).softAction() }
                         }
                     }
                 }.padding(.horizontal, 14).padding(.top, before == nil ? 9 : 12).padding(.bottom, 20).disabled(loading)
             }.padding(.horizontal, -14)
-            if loading { ProgressView("正在读取照片…").controlSize(.small) }
+            if loading { ProgressView(tr("正在读取照片…", "Loading photo…")).controlSize(.small) }
             if let errorText { Text(errorText).foregroundStyle(.red).tasteFont(14) }
             if let before {
-                Button("保存到日志") {
+                Button(tr("保存到日志", "Save to journal")) {
                     do {
                         let photo = Photo(jpeg: before.jpeg, takenAt: time.date)
                         let meal = try model.store.saveImport(photo, after: after?.jpeg)
                         model.added(meal)
                         flow.journal()
-                    } catch { errorText = error.localizedDescription }
+                    } catch {
+                        errorText = tr("无法保存这餐，请重试。", "Couldn’t save this meal. Try again.")
+                    }
                 }.buttonStyle(FilledAction()).disabled(loading)
             }
         }
         .pageLayout()
-        .alert("放弃这次记录？", isPresented: $discard) {
-            Button("放弃", role: .destructive) { flow.back() }
-            Button("继续编辑", role: .cancel) {}
+        .alert(tr("放弃这次记录？", "Discard this entry?"), isPresented: $discard) {
+            Button(tr("放弃", "Discard"), role: .destructive) { flow.back() }
+            Button(tr("继续编辑", "Keep editing"), role: .cancel) {}
         }
         #if os(macOS)
         .sheet(isPresented: $editingTime) {
@@ -142,7 +144,7 @@ struct ImportPanel: View {
             switch result {
             case .success(let url):
                 Task { await load { try await Task.detached { try FoodPhoto.readFile(url) }.value } }
-            case .failure(let error): errorText = error.localizedDescription
+            case .failure: errorText = tr("无法打开文件，请重新选择。", "Couldn’t open the file. Choose another one.")
             }
         }
         .onChange(of: selection) {
@@ -156,11 +158,11 @@ struct ImportPanel: View {
 
     private var timeLabel: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("拍摄时间").tasteFont(14, .medium)
+            Text(tr("拍摄时间", "Photo time")).tasteFont(14, .medium)
             let status = switch time.source {
-            case .suggested: "请确认日期和时间。"
-            case .exif: "已读取照片时间"
-            case .confirmed: "时间已确认"
+            case .suggested: tr("请确认日期和时间。", "Check the date and time.")
+            case .exif: tr("已读取照片时间", "From photo details")
+            case .confirmed: tr("时间已确认", "Time confirmed")
             }
             Text(status).tasteFont(11).foregroundStyle(Palette.muted)
         }
@@ -172,9 +174,9 @@ struct ImportPanel: View {
             Spacer(minLength: 0)
             Text(time.date.clock).monospacedDigit()
         }
-        .tasteFont(13, .medium)
+        .tasteFont(13, .medium).lineLimit(1).minimumScaleFactor(0.8)
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .frame(minWidth: 158, maxWidth: 188, minHeight: 36)
+        .frame(minWidth: 158, maxWidth: AppLanguage.current == .english ? 218 : 188, minHeight: 36)
         .background(Color(rgb: 0xE9EDE6), in: Capsule())
     }
 
@@ -185,7 +187,7 @@ struct ImportPanel: View {
             }.clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay(alignment: .topTrailing) {
                 sourceMenu(isAfter: isAfter) {
-                    Text(isAfter ? "餐后" : "餐前").tasteFont(16, .semibold)
+                    Text(isAfter ? tr("餐后", "After") : tr("餐前", "Before")).tasteFont(16, .semibold)
                         .padding(.horizontal, 18).padding(.vertical, 5).frame(minHeight: 30)
                         .foregroundStyle(.white).background(.black.opacity(isAfter ? 0.73 : 1), in: Capsule())
                         .frame(minHeight: 44).contentShape(Rectangle())
@@ -195,14 +197,16 @@ struct ImportPanel: View {
 
     private func sourceMenu<Content: View>(isAfter: Bool, @ViewBuilder label: () -> Content) -> some View {
         Menu {
-            Button("从相册选择") { choose(after: isAfter, album: true) }
-            Button("从文件选择") { choose(after: isAfter, album: false) }
+            Button(tr("从相册选择", "From Photos")) { choose(after: isAfter, album: true) }
+            Button(tr("从文件选择", "From Files")) { choose(after: isAfter, album: false) }
             if isAfter && after != nil {
-                Button("移除餐后照片", role: .destructive) { after = nil }
+                Button(tr("移除餐后照片", "Remove after-meal photo"), role: .destructive) { after = nil }
             }
         } label: { label() }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .accessibilityLabel(isAfter ? "选择餐后照片" : (before == nil ? "选择餐前照片" : "替换餐前照片"))
+            .accessibilityLabel(isAfter ? tr("选择餐后照片", "Choose an after-meal photo")
+                : before == nil ? tr("选择餐前照片", "Choose a before-meal photo")
+                : tr("替换餐前照片", "Replace the before-meal photo"))
     }
 
     private func choose(after: Bool, album: Bool) {
@@ -227,7 +231,9 @@ struct ImportPanel: View {
                 before = picture
                 time.loadPhoto(captured: captured)
             }
-        } catch { errorText = error.localizedDescription }
+        } catch {
+            errorText = (error as? PhotoError ?? .unreadable).errorDescription
+        }
     }
 }
 
@@ -245,9 +251,9 @@ private struct CaptureTime: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("选择拍摄时间").tasteFont(24, .bold)
+                Text(tr("选择拍摄时间", "Set photo time")).tasteFont(24, .bold).minimumScaleFactor(0.8)
                 Spacer()
-                Button("取消") { dismiss() }
+                Button(tr("取消", "Cancel")) { dismiss() }
                     .tasteFont(13, .medium).foregroundStyle(Palette.green)
                     .padding(.horizontal, 12).frame(minHeight: 36)
                     .background(Palette.light, in: Capsule())
@@ -255,12 +261,12 @@ private struct CaptureTime: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("拍摄日期与时间").tasteFont(14).foregroundStyle(Palette.muted).padding(.bottom, 14)
-                    pickerRow(.date, label: "日期", value: draft.dayLabel)
-                    pickerRow(.hourAndMinute, label: "时间", value: draft.clock)
+                    Text(tr("拍摄日期与时间", "Date and time taken")).tasteFont(14).foregroundStyle(Palette.muted).padding(.bottom, 14)
+                    pickerRow(.date, label: tr("日期", "Date"), value: draft.dayLabel)
+                    pickerRow(.hourAndMinute, label: tr("时间", "Time"), value: draft.clock)
                 }.padding(.top, 36).padding(.bottom, 18)
             }
-            Button("完成") { time.confirm(draft); dismiss() }.buttonStyle(FilledAction())
+            Button(tr("完成", "Done")) { time.confirm(draft); dismiss() }.buttonStyle(FilledAction())
         }.pageLayout()
     }
 
@@ -282,6 +288,7 @@ private struct CaptureTime: View {
                     #else
                     .datePickerStyle(.field)
                     #endif
+                    .environment(\.locale, AppLanguage.current.locale)
                     .labelsHidden().frame(maxWidth: .infinity).padding(.bottom, 12)
             }
         }.card(16, shadow: false)

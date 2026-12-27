@@ -22,7 +22,7 @@ mkdir -p "$app/MacOS" "$app/Resources"
 swiftc -swift-version 6 -parse-as-library -O -module-name TasteTrace "${sources[@]}" -o "$app/MacOS/$target"
 cp App/Stickers/*.png Assets.xcassets/AppIcon.appiconset/TasteTrace.png "$app/Resources/"
 cp App/Samples/*.jpg "$app/Resources/"
-cp -R App/Models "$app/Resources/"
+cp -R App/*.lproj App/Models "$app/Resources/"
 # The standalone Command Line Tools can use the precompiled fallback.
 cp Design/AppIcon.icns "$app/Resources/"
 if xcrun --find actool >/dev/null 2>&1; then
@@ -47,6 +47,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>NSLocalNetworkUsageDescription</key><string>用于将你选择的餐图发送到你配置的局域网 OpenPlate 服务。</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>用于连接你的戒指，读取运动数据并在本机识别进食动作。</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>

@@ -4,6 +4,21 @@
 
 用 Swift 6 和 SwiftUI 编写的本地餐食日志，支持 iOS 17 和 macOS 14 及以上版本。
 
+## 界面语言
+
+主页向右滑，进入「设置 → 语言」选择中文或 English，切换后即时生效并保留到下次启动。演示菜名按语言显示，个人填写的菜名、蓝牙设备名和接口返回的原始菜名保持不变。系统相册、文件选择器和权限弹窗使用系统选定的语言。
+
+## 热量识别服务 · OpenPlate Inference
+
+**课程展示用语**　TasteTrace 对接开源的 [OpenPlate Inference](https://github.com/LowCarbCheck/openplate/tree/main/apps/inference)。服务根据餐图识别食物、估算各自的重量，默认从 [USDA FoodData Central 数据集](https://github.com/LowCarbCheck/openplate/blob/main/apps/inference/docs/configuration.md#food-data-foodsource) 查询每 100 克的热量。App 按份量计算并汇总，用户核对后才记入日志。本次演示使用预设样例，未部署真实识别服务。
+
+**English**　TasteTrace integrates with the open-source OpenPlate Inference API. It estimates food portions from a meal photo and uses USDA FoodData Central by default. The app calculates calories for each portion and asks the user to review the estimate before saving. This demo uses prepared examples. Live photo recognition requires a running server.
+
+- 在「设置 → 热量识别」填写自托管实例的 HTTPS 地址和该实例签发的访问令牌。地址可以带 `/v1`，Mac 和模拟器也支持本机 `http://127.0.0.1:8300`。无需购买云 API Key。地址与令牌仅用于本次运行，配置完成不代表服务已上线。
+- 在个人日志中打开尚未填写食物的餐食，点「查看分析 → 上传餐图至 OpenPlate」。[Swift 客户端](App/OpenPlate.swift) 仅发送重新编码、长边至多 1280 像素的餐前照片，使用 [POST /v1/chat/completions](https://github.com/LowCarbCheck/openplate/blob/main/apps/inference/docs/api.md) 和模型标识 `openplate-plate-1`。不发送餐后照片、日志或戒指数据。
+- 每项热量按「估算克数 × 每 100 克的 kcal ÷ 100」四舍五入后相加。缺失的营养值留空。食物类别由 App 根据菜名和营养成分初分，可手动修正。断网、服务未配置或未识别出食物时仍可手动添加。
+- 未在 App 中接入独立 VLM。接口测试使用本机模拟响应，验证上传、换算和保存流程，不衡量食物识别与份量估计的准确度。
+
 ## 从贴纸主页开始
 
 - 点「今日饮食」打开今天的日志。向右滑打开左侧设置，向左滑打开右侧历史记录。两侧露出的卡角也能直接点。Mac 上可按左右方向键打开对应卡片，回车打开今天的日志。
@@ -15,7 +30,7 @@
 
 1. 在日志点「补记一餐」，或在每日热量页点「记录一餐」，从相册或文件中选择餐前照片，可选餐后照片。确认或修改拍摄时间后保存。导入会优先读取照片的 EXIF 时间。如果照片没有时间，默认用所选日志日期和当前时刻。手动确认后换图会保留确认时间。
 2. 点「查看分析」和「编辑」，核对食物名称和分类。点「添加食物」或在末行按回车可新增一项。清空名称可移除该项，至少保留一项。点名称下方的数值可修改份量和热量，两项都可以留空。
-3. 「完成编辑」会回到核对页。点「保存分析」才会写入日志并打开热量分析。当前版本需手动填写，未接入食物识别模型。
+3. 「完成编辑」会回到核对页。点「保存分析」才会写入日志并打开热量分析。未配置 OpenPlate 时可直接手动填写。
 4. 在日志右上角「…」中查看当日热量和目标汇总。每日目标默认为 1,800 kcal，可自行调整。汇总覆盖最近 7、14 或 30 天，只对有热量数值的天数计算平均值。
 5. 在日志或分析页点照片可查看原图副本，切换餐前和餐后，或确认删除这餐。删除不会影响相册或文件中的原图。
 
@@ -41,7 +56,7 @@ open TasteTrace-Mobile.app
 
 ## 数据与设备接入
 
-- 正式应用首次启动时日志为空。照片副本、同一餐的 `*.after.jpg` 与 `*.foods.json`、个人目标 `goal.json` 保存在本机 `Application Support/TasteTrace/Meals`。旧版示例和演示文件保留在原处，不再加载。应用不上传照片。
+- 正式应用首次启动时日志为空。照片副本、同一餐的 `*.after.jpg` 与 `*.foods.json`、个人目标 `goal.json` 保存在本机 `Application Support/TasteTrace/Meals`。旧版示例和演示文件保留在原处，不再加载。仅主动点「上传餐图至 OpenPlate」会将所选餐前图发至你配置的实例。
 - [实拍素材](App/Samples)中有 8 张用于模拟拍摄和补拍，另有 3 张用于演示菜单。演示只写入独立的 `Meals/Demo` 子目录。演示照片不会进入个人日志、贴纸或营养统计。
 
 ## 体验自动记录流程

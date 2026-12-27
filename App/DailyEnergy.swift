@@ -6,8 +6,8 @@ struct EnergyHeader: View {
     var summary = false
 
     private var backTitle: String {
-        if summary { return flow.path.dropLast().last == .daily ? "每日热量" : "今日" }
-        return flow.isDemo ? "演示日志" : "主页"
+        if summary { return flow.path.dropLast().last == .daily ? tr("每日热量", "Daily calories") : tr("今日", "Today") }
+        return flow.isDemo ? tr("演示日志", "Demo journal") : tr("主页", "Home")
     }
 
     var body: some View {
@@ -34,7 +34,7 @@ struct EnergyHeader: View {
             }
             if !summary {
                 Button { flow.push(.summary) } label: {
-                    Text("汇总").frame(minWidth: 76, minHeight: 32)
+                    Text(tr("汇总", "Summary")).frame(minWidth: 76, minHeight: 32)
                         .background(Palette.light, in: RoundedRectangle(cornerRadius: 12))
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -64,37 +64,37 @@ struct DailyEnergy: View {
                 EnergyHeader()
                 Button { flow.push(.calendar) } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("每日热量").tasteFont(28, .bold)
-                        Text(model.day.dayLabel + (today ? "   ·   今天" : ""))
+                        Text(tr("每日热量", "Daily calories")).tasteFont(28, .bold)
+                        Text(model.day.dayLabel + (today ? tr("   ·   今天", "   ·   Today") : ""))
                             .tasteFont(14, .medium).foregroundStyle(Palette.muted)
                     }
                     .frame(minHeight: 54, alignment: .leading).contentShape(Rectangle())
-                }.accessibilityHint("选择日期")
+                }.accessibilityHint(tr("选择日期", "Choose date"))
                 week(days).padding(.top, 6)
                 HStack(spacing: 6) {
-                    Text("圆环：食物类别热量构成").tasteFont(11).foregroundStyle(Palette.muted)
+                    Text(tr("圆环：食物类别热量构成", "Calories by group")).tasteFont(11).foregroundStyle(Palette.muted)
                     Spacer(minLength: 0)
-                    FoodLegend().frame(maxWidth: 150)
+                    FoodLegend().frame(maxWidth: AppLanguage.current == .english ? 195 : 150)
                 }.lineLimit(1).minimumScaleFactor(0.75)
                     .padding(.top, 6).padding(.bottom, 18)
                 progressCard(day)
                 if !flow.isDemo {
                     Button { flow.push(.add) } label: {
-                        Label("记录一餐", systemImage: "plus")
+                        Label(tr("记录一餐", "Log a meal"), systemImage: "plus")
                     }.buttonStyle(FilledAction()).padding(.top, 20)
                 }
                 HStack {
-                    Text(today ? "今天的记录" : "当日记录").tasteFont(18, .bold)
+                    Text(today ? tr("今天的记录", "Today’s meals") : tr("当日记录", "Meals")).tasteFont(18, .bold)
                     Spacer()
                     if !meals.isEmpty {
                         Button { flow.push(.breakdown(nil)) } label: {
-                            Text("查看明细  ›").tasteFont(13, .medium).foregroundStyle(Palette.green)
+                            Text(tr("查看明细  ›", "View details  ›")).tasteFont(13, .medium).foregroundStyle(Palette.green)
                                 .frame(minWidth: 88, minHeight: 44).contentShape(Rectangle())
                         }
                     }
                 }.frame(minHeight: 44).padding(.top, 6)
                 if meals.isEmpty {
-                    Text("这一天没有记录").tasteFont(14).foregroundStyle(Palette.muted)
+                    Text(tr("这一天没有记录", "No meals logged for this day")).tasteFont(14).foregroundStyle(Palette.muted)
                         .frame(maxWidth: .infinity, minHeight: 76).card(16, shadow: false)
                 } else {
                     ForEach(meals) { meal in
@@ -131,7 +131,7 @@ struct DailyEnergy: View {
                         .background(selected ? Palette.light : .clear, in: RoundedRectangle(cornerRadius: 14))
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(day.date.dayLabel + "，\(day.mealCount) 条记录")
+                .accessibilityLabel(day.calendarLabel)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -143,11 +143,12 @@ struct DailyEnergy: View {
         let pending = known && day?.pending == true
         let ratio = Double(kcal) / Double(model.goal)
         let remaining = model.goal - kcal
+        let percent = Int((ratio * 100).rounded())
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(cal.isDateInToday(model.day) ? "今日摄入" : "当日摄入").tasteFont(16, .bold)
+                Text(cal.isDateInToday(model.day) ? tr("今日摄入", "Today’s intake") : tr("当日摄入", "Daily intake")).tasteFont(16, .bold)
                 Spacer()
-                Text(model.usesDefaultGoal ? "默认目标  ·  可调整" : "我的目标")
+                Text(model.usesDefaultGoal ? tr("默认目标  ·  可调整", "Default goal") : tr("我的目标", "My goal"))
                     .tasteFont(12, .medium).foregroundStyle(Palette.muted)
             }.frame(minHeight: 20).lineLimit(1).minimumScaleFactor(0.7)
             HStack(spacing: 12) {
@@ -157,28 +158,32 @@ struct DailyEnergy: View {
                         .stroke(Palette.progress, lineWidth: 11).rotationEffect(.degrees(-90))
                     VStack(spacing: 1) {
                         Text(known ? String(kcal) : "—").tasteFont(38, .bold)
-                        Text(pending ? "kcal 已填写" : known ? "kcal 已摄入" : "暂无热量").tasteFont(12, .medium).foregroundStyle(Palette.muted)
+                        Text(pending ? tr("kcal 已填写", "kcal logged")
+                             : known ? tr("kcal 已摄入", "kcal consumed") : tr("暂无热量", "No data"))
+                            .tasteFont(12, .medium).foregroundStyle(Palette.muted)
                     }.lineLimit(1).minimumScaleFactor(0.4).padding(15)
                 }
                 .aspectRatio(1, contentMode: .fit).frame(maxWidth: 140)
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 22) {
-                    value("每日目标", model.goal.formatted() + " kcal")
-                    value(remaining < 0 ? "超出目标" : "距离目标还差",
-                          known && !pending ? abs(remaining).formatted() + " kcal" : "—", accent: true)
+                    value(tr("每日目标", "Daily goal"), model.goal.formatted(.number.locale(AppLanguage.current.locale)) + " kcal")
+                    value(remaining < 0 ? tr("超出目标", "Over goal") : tr("距离目标还差", "Remaining"),
+                          known && !pending ? abs(remaining).formatted(.number.locale(AppLanguage.current.locale)) + " kcal" : "—", accent: true)
                 }.frame(maxWidth: 139, alignment: .leading).padding(.bottom, 10)
             }
             .padding(.leading, 2).frame(minHeight: 140)
             .padding(.top, 15).padding(.bottom, 16)
             Rectangle().fill(Palette.line).frame(height: 1)
             HStack {
-                Text(pending ? "部分热量待填写" : known ? "已完成目标的 \(Int((ratio * 100).rounded()))%" : "还没有填写热量")
+                Text(pending ? tr("部分热量待填写", "Some calories missing")
+                     : known ? tr("已完成目标的 \(percent)%", "\(percent)% of goal")
+                     : tr("还没有填写热量", "No calories logged"))
                     .tasteFont(13, .medium)
                 Spacer(minLength: 4)
                 Button { flow.push(.goal) } label: {
-                    Text("调整目标  ›").tasteFont(14, .medium).foregroundStyle(Palette.green)
-                        .frame(minWidth: 112, minHeight: 44).contentShape(Rectangle())
+                    Text(tr("调整目标  ›", "Edit goal  ›")).tasteFont(14, .medium).foregroundStyle(Palette.green)
+                        .frame(minWidth: AppLanguage.current == .english ? 88 : 112, minHeight: 44).contentShape(Rectangle())
                 }
             }.lineLimit(1).minimumScaleFactor(0.7)
         }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 20).card(22)
@@ -197,11 +202,11 @@ struct DailyEnergy: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(meal.date.mealName + "   ·   " + meal.date.clock).tasteFont(15, .bold)
-                    Text(info.foods.isEmpty ? "查看分析" : info.names())
+                    Text(info.foods.isEmpty ? tr("查看分析", "View analysis") : info.names())
                         .tasteFont(12).foregroundStyle(Palette.muted).lineLimit(2)
                 }.multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Text(info.hasValue ? "\(info.kcal) kcal" : "待核对")
+                Text(info.hasValue ? "\(info.kcal) kcal" : tr("待核对", "Review"))
                     .tasteFont(14, .bold).foregroundStyle(Palette.green)
                     .lineLimit(1).minimumScaleFactor(0.68).frame(minWidth: 78)
             }.padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 76)

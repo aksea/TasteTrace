@@ -45,7 +45,7 @@ struct Home: View {
                           y: expanded ? size.height * 0.298 : top + 26 * scale)
                 .accessibilityAddTraits(.isHeader)
             Button { open(.today) } label: {
-                Text("今日饮食").tasteFont(29 * scale, .bold)
+                Text(tr("今日饮食", "Today’s meals")).tasteFont((AppLanguage.current == .english ? 24 : 29) * scale, .bold)
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .frame(width: (expanded ? 202 : 213) * scale, height: max(54, (expanded ? 78 : 81) * scale))
                     .foregroundStyle(.white)
@@ -53,7 +53,7 @@ struct Home: View {
                     .contentShape(Rectangle())
             }
             .keyboardShortcut(.return, modifiers: [])
-            .accessibilityHint("向右滑动打开设置，向左滑动打开历史记录")
+            .accessibilityHint(tr("向右滑动打开设置，向左滑动打开历史记录", "Swipe right for settings or left for history."))
             .position(x: size.width / 2, y: size.height * 0.399)
             edgeCard(.settings, scale: scale, size: size, top: top)
             edgeCard(.calendar, scale: scale, size: size, top: top)
@@ -73,7 +73,7 @@ struct Home: View {
 
     private func edgeCard(_ destination: HomeDestination, scale: CGFloat, size: CGSize, top: CGFloat) -> some View {
         let left = destination == .settings
-        let title = left ? "设置" : "历史记录"
+        let title = left ? tr("设置", "Settings") : tr("历史记录", "History")
         let distance = left ? pull : -pull
         let shown = distance > 18
         let width = max(58, (shown ? (left ? 132 : 174) : 63) * scale)

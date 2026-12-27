@@ -17,11 +17,21 @@ enum RingError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: "此版本未打包进食识别模型，请先按项目说明导出模型。"
-        case .invalidCSV: "请检查戒指 CSV 的毫秒时间戳和三轴加速度列，不能有空值或无效数值。"
-        case .rate: "请选择 50 Hz 的戒指记录，采样间隔中位数应为 20 毫秒。"
-        case .tooShort: "需要至少一段连续的 1024 个采样点（约 20.48 秒）。"
-        case .badOutput: "模型输出异常，未触发拍摄。"
+        case .unavailable:
+            tr("此版本未打包进食识别模型，请先按项目说明导出模型。",
+               "The meal detection model is missing. Export it as described in the project guide.")
+        case .invalidCSV:
+            tr("请检查戒指 CSV 的毫秒时间戳和三轴加速度列，不能有空值或无效数值。",
+               "Check the CSV for valid millisecond timestamps and all three acceleration values in every row.")
+        case .rate:
+            tr("请选择 50 Hz 的戒指记录，采样间隔中位数应为 20 毫秒。",
+               "Choose a 50 Hz recording with a median sample interval of 20 ms.")
+        case .tooShort:
+            tr("需要至少一段连续的 1024 个采样点（约 20.48 秒）。",
+               "Use at least 1,024 consecutive samples (about 20.48 seconds).")
+        case .badOutput:
+            tr("模型输出异常，未触发拍摄。",
+               "Invalid model output. No photo was taken.")
         }
     }
 }
