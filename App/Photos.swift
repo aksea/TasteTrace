@@ -89,11 +89,4 @@ enum Sample: Int, CaseIterable, Identifiable, Sendable {
     var thumbnail: CGImage? {
         try? FoodPhoto.decode(photo(at: .now).jpeg, limit: 320)
     }
-
-    static func examples(on day: Date) throws -> [Photo] {
-        let calendar = Calendar.current
-        return try [(Sample.rice, 12, 34), (Sample.greens, 18, 45)].map { sample, h, m in
-            try sample.photo(at: calendar.date(bySettingHour: h, minute: m, second: 0, of: day) ?? day)
-        }
-    }
 }

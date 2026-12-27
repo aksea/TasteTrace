@@ -6,12 +6,12 @@ struct RingPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeading(title: "连接戒指")
+            PanelHeading(title: "连接戒指").padding(.horizontal, 20).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 12) {
                         Image(systemName: "wave.3.right.circle.fill")
-                            .font(.system(size: 36)).foregroundStyle(Palette.spice)
+                            .font(.system(size: 36)).foregroundStyle(Palette.green)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(link.displayName).font(.headline)
                             Text(link.phase.rawValue).font(.subheadline).foregroundStyle(Palette.muted)
@@ -24,7 +24,7 @@ struct RingPanel: View {
                         }
                     }
                     if let notice = link.notice {
-                        Text(notice).font(.callout).foregroundStyle(Palette.spice)
+                        Text(notice).font(.callout).foregroundStyle(Palette.green)
                     }
                     ForEach(link.devices) { device in
                         Button { link.connect(device) } label: {
@@ -35,8 +35,8 @@ struct RingPanel: View {
                                         .font(.caption).foregroundStyle(Palette.muted)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Palette.spice)
-                            }.padding(14).background(Palette.peach, in: RoundedRectangle(cornerRadius: 15))
+                                Image(systemName: "chevron.right").foregroundStyle(Palette.green)
+                            }.padding(14).background(Palette.light, in: RoundedRectangle(cornerRadius: 15))
                         }.buttonStyle(.plain)
                     }
                     if link.stats.latest != nil { telemetry }
@@ -75,7 +75,7 @@ struct RingPanel: View {
                 let g = reading.gyro
                 axes("角速度 · 原始值", values: [g.x, g.y, g.z].map { String($0) })
             }
-            .padding(16).background(Palette.peach, in: RoundedRectangle(cornerRadius: 16))
+            .padding(16).background(Palette.light, in: RoundedRectangle(cornerRadius: 16))
             VStack(spacing: 9) {
                 LabeledContent("收到的数据", value: "\(link.stats.packets) 包 · \(link.stats.rawCount) 点")
                 LabeledContent("实测采样率", value: link.stats.rate.map { String(format: "%.1f Hz", $0) } ?? "等待数据")
@@ -88,7 +88,7 @@ struct RingPanel: View {
                 } else {
                     if link.detected {
                         Label("本次已检测到进食候选", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(Palette.spice)
+                            .foregroundStyle(Palette.green)
                     }
                     if let score = link.score {
                         Text(String(format: "最近得分 %.3f", score)).monospacedDigit()

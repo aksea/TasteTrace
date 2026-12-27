@@ -8,16 +8,30 @@ struct MealTrigger {
     static let threshold = 0.90
     static let consecutive = 3
 
-    private var streak = 0
+    private var signal = EatingTrigger()
     private var fired = false
 
-    mutating func breakContinuity() { streak = 0 }
+    mutating func breakContinuity() { signal = EatingTrigger() }
 
     mutating func consume(_ score: Double) -> MealEvent? {
-        guard !fired else { return nil }
-        streak = score >= Self.threshold ? streak + 1 : 0
-        guard streak == Self.consecutive else { return nil }
+        guard !fired, let event = signal.consume(score: score) else { return nil }
         fired = true
+        return event
+    }
+}
+
+/// Detect each uninterrupted run. Live sessions latch the first event until the meal ends.
+struct EatingTrigger {
+    private var streak = 0
+    private var previous: Int?
+
+    mutating func consume(sampleEnd: Int? = nil, score: Double) -> MealEvent? {
+        if let sampleEnd, let previous, sampleEnd - previous != 256 { streak = 0 }
+        previous = sampleEnd
+        guard score >= MealTrigger.threshold else { streak = 0; return nil }
+        guard streak < MealTrigger.consecutive else { return nil }
+        streak += 1
+        guard streak == MealTrigger.consecutive else { return nil }
         return .candidate
     }
 }
@@ -46,12 +60,9 @@ struct ReplaySource: EventSource {
 
     mutating func nextEvent() -> MealEvent? {
         defer { rows = [] }
-        var trigger = MealTrigger()
-        var previous: Int?
+        var trigger = EatingTrigger()
         for row in rows {
-            if let previous, row.sampleEnd - previous != 256 { trigger.breakContinuity() }
-            previous = row.sampleEnd
-            if let event = trigger.consume(row.value) { return event }
+            if let event = trigger.consume(sampleEnd: row.sampleEnd, score: row.value) { return event }
         }
         return nil
     }

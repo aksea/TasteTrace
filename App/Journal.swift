@@ -6,7 +6,8 @@ struct Photo: Sendable {
 }
 
 struct Meal: Identifiable, Hashable, Sendable {
-    enum Origin: String { case example, demo, imported }
+    // Only accepted sources are loaded. Legacy demo files stay untouched on disk.
+    enum Origin: String { case imported, captured }
     let id: UUID
     let date: Date
     let origin: Origin
@@ -34,15 +35,12 @@ struct LocalJournal: Journal {
         Self(folder: URL.applicationSupportDirectory.appending(path: "TasteTrace/Meals", directoryHint: .isDirectory))
     }
 
-    func prepare(examples: () throws -> [Photo]) throws {
-        guard !files.fileExists(atPath: folder.path) else { return }
-        let temporary = LocalJournal(folder: folder.deletingLastPathComponent().appending(path: UUID().uuidString))
-        try files.createDirectory(at: temporary.folder, withIntermediateDirectories: true)
-        defer { try? files.removeItem(at: temporary.folder) }
-        for photo in try examples() {
-            _ = try temporary.save(photo, origin: .example)
-        }
-        try files.moveItem(at: temporary.folder, to: folder)
+    var demo: Self {
+        Self(folder: folder.appending(path: "Demo", directoryHint: .isDirectory))
+    }
+
+    func prepare() throws {
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
     func load() throws -> [Meal] {
@@ -66,6 +64,9 @@ struct LocalJournal: Journal {
     func delete(_ meal: Meal) throws {
         guard meal.url.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path else {
             throw CocoaError(.fileWriteNoPermission)
+        }
+        for url in [afterURL(meal), foodURL(meal)] where files.fileExists(atPath: url.path) {
+            try files.removeItem(at: url)
         }
         try files.removeItem(at: meal.url)
     }

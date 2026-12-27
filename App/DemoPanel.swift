@@ -1,43 +1,49 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct DemoSetup {
+struct DemoCamera: MealCamera {
     let sample: Sample
     let date: Date
+    func capture(attempt: Int) async throws -> Photo {
+        let frame = attempt == 1 ? sample : sample.alternate
+        return try frame.photo(at: date.addingTimeInterval(TimeInterval(attempt - 1)))
+    }
+}
+
+struct ScriptedVerifier: FoodVerifier {
     let first: Verdict
     let second: Verdict
-    let continuing: Bool
+    func check(_ photo: Photo, attempt: Int) async throws -> Verdict {
+        attempt == 1 ? first : second
+    }
 }
 
 struct DemoPanel: View {
-    let model: JournalModel
+    @ViewState private var model: JournalModel
+    @ViewState private var session: CaptureSession
+    @ViewState private var showLog = false
     @ViewState private var sample: Sample = .rice
     @ViewState private var date: Date
     @ViewState private var first: Verdict = .clear
     @ViewState private var second: Verdict = .clear
     @ViewState private var continuing = true
     @ViewState private var busy = false
-    @ViewState private var active: Bool
+    @ViewState private var active = false
     @ViewState private var message = ""
     @ViewState private var importing = false
     @ViewState private var recording: URL?
-    @Environment(\.dismiss) private var dismiss
 
-    init(model: JournalModel) {
-        self.model = model
-        let setup = model.currentDemo
-        let defaultTime = Calendar.current.date(bySettingHour: 12, minute: 34, second: 0, of: model.day)
-        _date = State(initialValue: setup?.date ?? defaultTime ?? model.day)
-        _sample = State(initialValue: setup?.sample ?? .rice)
-        _first = State(initialValue: setup?.first ?? .clear)
-        _second = State(initialValue: setup?.second ?? .clear)
-        _continuing = State(initialValue: setup?.continuing ?? true)
-        _active = State(initialValue: model.session.active)
+    init(store: LocalJournal, day: Date) {
+        let demo = store.demo
+        _model = State(initialValue: JournalModel(store: demo, today: day))
+        _session = State(initialValue: CaptureSession(journal: demo))
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 34, second: 0, of: day)
+        _date = State(initialValue: noon ?? day)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeading(title: "模拟拍摄")
+            PanelHeading(title: "模拟拍摄").padding(.horizontal, 20).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ScrollView(.horizontal) {
@@ -47,13 +53,13 @@ struct DemoPanel: View {
                                     thumbnail(item)
                                         .overlay {
                                             if item == sample {
-                                                RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.spice, lineWidth: 3)
+                                                RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.green, lineWidth: 3)
                                             }
                                         }
                                         .overlay(alignment: .topTrailing) {
                                             if item == sample {
                                                 Image(systemName: "checkmark.circle.fill")
-                                                    .foregroundStyle(.white, Palette.spice).padding(6)
+                                                    .foregroundStyle(.white, Palette.green).padding(6)
                                             }
                                         }
                                 }.buttonStyle(.plain).accessibilityLabel("眼镜照片 " + String(item.rawValue))
@@ -76,7 +82,7 @@ struct DemoPanel: View {
                     Text(message.isEmpty ? "本餐已触发，请先结束本餐再模拟下一餐。" : message)
                         .font(.system(size: 14, weight: .medium))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(Palette.peach, in: RoundedRectangle(cornerRadius: 12))
+                        .background(Palette.light, in: RoundedRectangle(cornerRadius: 12))
                 }
                 if recording != nil {
                     HStack {
@@ -99,24 +105,48 @@ struct DemoPanel: View {
                     } label: {
                         Label(active ? "再次触发同一餐" : "回放示例分数", systemImage: "play.fill")
                             .frame(maxWidth: .infinity, minHeight: 40)
-                    }.buttonStyle(.plain).foregroundStyle(Palette.spice).disabled(busy)
+                    }.buttonStyle(.plain).foregroundStyle(Palette.green).disabled(busy)
                 }
-                if active {
-                    HStack {
+                HStack {
+                    if active {
                         Button("结束本餐") {
-                            model.session.end()
-                            model.currentDemo = nil
+                            session.end()
                             active = false
                             message = "本餐已结束，可以模拟下一餐。"
                             date = date.addingTimeInterval(3 * 3600)
-                        }.foregroundStyle(Palette.spice)
-                        Spacer()
-                        Button("查看日志") { dismiss() }
-                    }.buttonStyle(.plain).font(.system(size: 15, weight: .medium)).frame(height: 36)
-                }
+                        }.foregroundStyle(Palette.green)
+                    }
+                    Spacer()
+                    Button("演示日志") { showLog = true }.disabled(busy)
+                }.buttonStyle(.plain).tasteFont(15, .medium).frame(height: 44)
             }.padding(.horizontal, 20).padding(.bottom, 16)
         }
         .interactiveDismissDisabled(busy)
+        .sheet(isPresented: $showLog) {
+            VStack {
+                PanelHeading(title: "演示日志")
+                if let problem = model.problem {
+                    Text(problem)
+                } else if model.meals.isEmpty {
+                    ContentUnavailableView("还没有模拟拍摄记录", systemImage: "photo")
+                } else {
+                    List {
+                        ForEach(model.meals.sorted { $0.date > $1.date }) { meal in
+                            VStack(alignment: .leading) {
+                                Text(meal.date.dayLabel + "  " + meal.date.clock).tasteFont(16, .medium)
+                                MealPhoto(url: meal.url).frame(maxHeight: 220)
+                            }.swipeActions {
+                                Button("删除", role: .destructive) { model.delete(meal) }
+                            }
+                        }
+                    }.listStyle(.plain)
+                }
+            }.padding(18)
+            #if os(macOS)
+            .frame(width: 380, height: 580)
+            #endif
+            .journalStyle()
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText]) { result in
             switch result {
             case .success(let url):
@@ -169,11 +199,10 @@ struct DemoPanel: View {
     }
 
     private func capture(_ event: MealEvent, summary: String = "") async {
-        defer { busy = false; active = model.session.active }
+        defer { busy = false; active = session.active }
         do {
-            let result = try await model.session.handle(event, camera: DemoCamera(sample: sample, date: date),
+            let result = try await session.handle(event, camera: DemoCamera(sample: sample, date: date),
                 verifier: ScriptedVerifier(first: first, second: second), stillEating: { continuing })
-            model.currentDemo = DemoSetup(sample: sample, date: date, first: first, second: second, continuing: continuing)
             switch result {
             case .saved(let meal, let count):
                 model.added(meal)
