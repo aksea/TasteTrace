@@ -51,6 +51,8 @@ struct Home: View {
 }
 
 private struct HomeEmblem: View {
+    static let centerY: CGFloat = 0.28
+
     private static let image: CGImage? = {
         guard let url = Bundle.tasteResources.url(forResource: "TasteTrace", withExtension: "png"),
               let data = try? Data(contentsOf: url) else { return nil }
@@ -70,7 +72,7 @@ private struct HomeEmblem: View {
                 .background(.white, in: RoundedRectangle(cornerRadius: side * 0.27, style: .continuous))
                 .shadow(color: Color(rgb: 0x693E22).opacity(0.12), radius: 7, y: 4)
                 .rotationEffect(.degrees(-6))
-                .position(x: size.width / 2, y: size.height * 0.28)
+                .position(x: size.width / 2, y: size.height * Self.centerY)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -81,7 +83,7 @@ private struct StickerStage: View {
     private static let images: [FoodSticker: CGImage] = Dictionary(uniqueKeysWithValues:
         FoodSticker.allCases.compactMap { sticker -> (FoodSticker, CGImage)? in
             guard let url = Bundle.tasteResources.url(forResource: sticker.rawValue, withExtension: "png"),
-                  let data = try? Data(contentsOf: url), let image = try? FoodPhoto.decode(data, limit: 448)
+                  let data = try? Data(contentsOf: url), let image = try? FoodPhoto.decode(data, limit: 512)
             else { return nil }
             return (sticker, image)
         }
@@ -106,11 +108,11 @@ private struct StickerStage: View {
         self.showHints = showHints
         self.reduceMotion = reduceMotion
         self.open = open
-        let scale = min(size.width / 410, size.height / 540)
+        let scale = min(size.width / 410, size.height / 770)
         self.scale = scale
         let bounds = CGSize(width: size.width / scale, height: size.height / scale)
         var initial = StickerPile(stickers: stickers, size: bounds)
-        if reduceMotion { initial.advance(by: 4) }
+        if reduceMotion { initial.advance(by: 10) }
         _pile = State(initialValue: initial)
     }
 
@@ -172,7 +174,7 @@ private struct StickerStage: View {
                 Spacer()
                 hint("今日", .today)
             }
-            .position(x: width / 2, y: min(height / 2, height - 348 * scale))
+            .position(x: width / 2, y: height * HomeEmblem.centerY)
             .opacity(hintsVisible ? 1 : 0)
             .allowsHitTesting(hintsVisible)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: hintsVisible)

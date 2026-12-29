@@ -64,8 +64,43 @@ struct HomeTests {
         #expect(FoodSticker.matching(foods) == [.rice, .tomato, .egg])
         #expect(FoodSticker.matching([]).isEmpty)
         #expect(FoodSticker.matching([Food(name: "燕麦", group: .carbs)]).isEmpty)
-        #expect(FoodSticker.matching([Food(name: "鱼香肉丝和胡萝卜", group: .protein)]).isEmpty)
-        #expect(Set(FoodSticker.artwork).count == 12)
+        #expect(FoodSticker.matching([Food(name: "鱼香肉丝", group: .protein)]).isEmpty)
+    }
+
+    @Test func stickerNamesDistinguishSimilarIngredients() {
+        func matches(_ name: String) -> Set<FoodSticker> {
+            Set(FoodSticker.matching([Food(name: name, group: .vegetables)]))
+        }
+        #expect(matches("鱼香茄子和胡萝卜") == [.eggplant, .carrot])
+        #expect(matches("胡萝卜、白萝卜和樱桃萝卜") == [.carrot, .radish])
+        #expect(matches("蒜蓉西兰花、黄瓜、黄甜椒炒豌豆") == [.garlic, .broccoli, .cucumber, .bellPepper, .peas])
+        #expect(matches("圆白菜炒肉") == [.cabbage])
+        #expect(matches("大白菜炖豆腐") == [.greens, .tofu])
+        #expect(matches("玉米粒炒芹菜") == [.corn, .celery])
+        #expect(matches("鸡腿、清蒸鱼、南瓜和生菜") == [.chicken, .fish, .pumpkin, .lettuce])
+    }
+
+    @Test func decorativePileMatchesStickerHome() {
+        let expected: Set<FoodSticker> = [.carrot, .bellPepper, .egg, .cucumber, .radish, .garlic,
+                                          .eggplant, .tomato, .rice, .broccoli, .peas, .tomatoSketch]
+        #expect(Set(FoodSticker.artwork) == expected)
+        #expect(FoodSticker.artwork.count == 12)
+        let pile = StickerPile(stickers: FoodSticker.artwork, size: CGSize(width: 410, height: 848))
+        for body in pile.bodies {
+            let scale: CGFloat = body.sticker == .garlic ? 0.5 : 1
+            #expect((51.3...61.7).contains(body.radius / scale))
+        }
+    }
+
+    @Test func fullDayFitsInShortWindowWithReducedMotion() {
+        let stickers = FoodSticker.allCases.filter { $0 != .tomatoSketch }
+        var pile = StickerPile(stickers: stickers, size: CGSize(width: 410, height: 770))
+        pile.advance(by: 10)
+        #expect(pile.bodies.count == stickers.count)
+        for body in pile.bodies {
+            #expect(body.y >= body.extent && body.y <= pile.size.height - body.extent)
+            #expect(body.x >= body.extent && body.x <= pile.size.width - body.extent)
+        }
     }
 
     @Test func stickersFallStayInBoundsAndCanBeLifted() throws {

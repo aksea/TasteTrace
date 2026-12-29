@@ -1,19 +1,23 @@
+import CoreGraphics
 import Foundation
 
 enum FoodSticker: String, CaseIterable {
     case rice = "Rice", celery = "Celery", greens = "Greens", chicken = "Chicken"
     case tomato = "Tomato", egg = "Egg", pumpkin = "Pumpkin", lettuce = "Lettuce"
     case fish = "Fish", tofu = "Tofu", cabbage = "Cabbage", radish = "Radish"
-    case corn = "Corn", broccoli = "Broccoli"
+    case corn = "Corn", broccoli = "Broccoli", carrot = "Carrot", bellPepper = "BellPepper"
+    case cucumber = "Cucumber", garlic = "Garlic", eggplant = "Eggplant", peas = "Peas"
+    case tomatoSketch = "TomatoSketch"
 
-    static let artwork: [Self] = [.rice, .celery, .greens, .chicken, .tomato, .egg,
-                                  .pumpkin, .lettuce, .fish, .tofu, .cabbage, .radish]
+    // sticker-home uses 00...10 and 13. The second tomato is decoration only.
+    static let artwork: [Self] = [.carrot, .bellPepper, .egg, .cucumber, .radish, .garlic,
+                                  .eggplant, .tomato, .rice, .broccoli, .peas, .tomatoSketch]
 
     private var keywords: [String] {
         switch self {
         case .rice: ["米饭", "白饭", "炒饭", "盖饭", "糙米", "大米"]
         case .celery: ["芹菜", "西芹", "香芹"]
-        case .greens: ["青菜", "油菜", "上海青", "小白菜", "菜心"]
+        case .greens: ["青菜", "油菜", "上海青", "白菜", "菜心", "娃娃菜"]
         case .chicken: ["鸡肉", "鸡腿", "鸡翅", "鸡胸", "烤鸡", "炸鸡", "白切鸡"]
         case .tomato: ["番茄", "西红柿", "圣女果"]
         case .egg: ["鸡蛋", "煎蛋", "炒蛋", "水煮蛋", "荷包蛋", "蒸蛋", "蛋花"]
@@ -25,17 +29,29 @@ enum FoodSticker: String, CaseIterable {
         case .radish: ["萝卜"]
         case .corn: ["玉米"]
         case .broccoli: ["西兰花", "西蓝花"]
+        case .carrot: ["胡萝卜"]
+        case .bellPepper: ["甜椒", "彩椒", "灯笼椒", "青椒", "黄椒", "红椒"]
+        case .cucumber: ["黄瓜", "青瓜"]
+        case .garlic: ["蒜"]
+        case .eggplant: ["茄子", "茄条", "茄盒", "茄煲"]
+        case .peas: ["豌豆", "青豆", "荷兰豆"]
+        case .tomatoSketch: []
         }
     }
 
-    static func matching(_ foods: [Food]) -> [Self] {
-        allCases.filter { sticker in
-            foods.contains { food in
-                let name = food.name.replacingOccurrences(of: "鱼香", with: "")
-                    .replacingOccurrences(of: "胡萝卜", with: "")
-                return sticker.keywords.contains { name.contains($0) }
-            }
+    private func matches(_ name: String) -> Bool {
+        // Only exclude ambiguous words for the affected sticker, e.g. 胡萝卜炒白萝卜 has both.
+        let text = switch self {
+        case .fish: name.replacingOccurrences(of: "鱼香", with: "")
+        case .radish: name.replacingOccurrences(of: "胡萝卜", with: "")
+        case .greens: name.replacingOccurrences(of: "圆白菜", with: "")
+        default: name
         }
+        return keywords.contains { text.contains($0) }
+    }
+
+    static func matching(_ foods: [Food]) -> [Self] {
+        allCases.filter { sticker in foods.contains { sticker.matches($0.name) } }
     }
 }
 
@@ -57,8 +73,13 @@ struct StickerPile {
 
     init(stickers: [FoodSticker], size: CGSize) {
         self.size = size
+        // Match the 410-point preview. Keep a large day's pile clear of the home controls.
+        let count = FoodSticker.artwork.count
+        let density = sqrt(CGFloat(count) / CGFloat(max(stickers.count, count)))
+        let width = min(size.width, 410) * density
         bodies = stickers.shuffled().enumerated().map { index, sticker in
-            let radius = CGFloat.random(in: 41...49)
+            let scale: CGFloat = sticker == .garlic ? 0.5 : 1
+            let radius = CGFloat.random(in: 0.1152...0.13824) * width * 1.08675 * scale
             let inset = radius * 1.27
             return Body(sticker: sticker, radius: radius, spawn: CGFloat(index) * 0.025 + .random(in: 0...0.18),
                         x: .random(in: inset...(size.width - inset)), y: -inset - .random(in: 0...180),
@@ -99,13 +120,17 @@ struct StickerPile {
             b.vx *= 0.999
             b.spin *= 0.995
             if b.x < b.extent || b.x > size.width - b.extent {
-                b.vx *= -0.43
-                if !b.supported { b.spin += b.x < b.extent ? 0.12 : -0.12 }
+                let left = b.x < b.extent
+                b.x = left ? b.extent : size.width - b.extent
+                b.vx = abs(b.vx) * (left ? 0.43 : -0.43)
+                if !b.supported { b.spin += left ? 0.12 : -0.12 }
             }
             if b.y > size.height - b.extent {
+                b.y = size.height - b.extent
                 b.supported = true
                 b.spin = 0
-                b.vy = b.vy > 70 ? -b.vy * 0.34 : 0
+                if b.vy > 0 { b.vy *= -0.34 }
+                if abs(b.vy) < 24 { b.vy = 0 }
                 b.vx *= 0.94
             }
             bodies[i] = b
