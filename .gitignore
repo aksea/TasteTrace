@@ -25,3 +25,14 @@ xcuserdata/
 *.cer
 *.mobileprovision
 *.provisionprofile
+
+# Local Core ML exports, sensor recordings and Python tooling
+App/Models/*.mlmodelc/
+*.mlpackage/
+*.csv
+*.npz
+__pycache__/
+.venv/
+imudino.pt
+teacher_epoch_59*.pt
+encoder.pt

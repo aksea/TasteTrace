@@ -12,15 +12,17 @@ import Testing
         var replay = ReplaySource(rows: zip(values, ends).map { .init(sampleEnd: $1, value: $0) })
         return replay.nextEvent()
     }
-    #expect(trigger([0.8,0.8,0.8], [1024,1280,1536]) == .candidate)
-    #expect(trigger([1,1,0.7999,1,1], [1024,1280,1536,1792,2048]) == nil)
-    #expect(trigger([1,1,1], [1024,1280,1792]) == nil)
+    #expect(trigger([0.9, 0.9, 0.9], [1024, 1280, 1536]) == nil)
+    #expect(trigger([0.9, 0.9, 0.9, 0.9], [1024, 1280, 1536, 1792]) == .candidate)
+    #expect(trigger([1, 1, 1, 0.8999, 1, 1, 1], [1024, 1280, 1536, 1792, 2048, 2304, 2560]) == nil)
+    #expect(trigger([1, 1, 1, 1], [1024, 1280, 1536, 2048]) == nil)
 }
 
 @Test func triggerFiresOncePerStreak() {
     var signal = EatingTrigger()
-    let results = [0.95, 0.85, 0.83, 0.99, 0.1, 0.81, 0.84, 0.89].enumerated().compactMap {
-        signal.consume(sampleEnd: $0.offset * 256, score: $0.element)
+    let scores = [0.95, 0.95, 0.93, 0.99, 0.98, 0.89, 0.91, 0.94, 0.99, 0.90]
+    let hits = scores.indices.filter {
+        signal.consume(sampleEnd: $0 * 256, score: scores[$0]) == .candidate
     }
-    #expect(results == [.candidate, .candidate])
+    #expect(hits == [3, 9])
 }

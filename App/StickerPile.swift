@@ -15,7 +15,7 @@ enum FoodSticker: String, CaseIterable {
 
     private var keywords: [String] {
         switch self {
-        case .rice: ["米饭", "白饭", "炒饭", "盖饭", "糙米", "大米"]
+        case .rice: ["米饭", "白饭", "炒饭", "盖饭", "糙米", "大米", "杂粮饭"]
         case .celery: ["芹菜", "西芹", "香芹"]
         case .greens: ["青菜", "油菜", "上海青", "白菜", "菜心", "娃娃菜"]
         case .chicken: ["鸡肉", "鸡腿", "鸡翅", "鸡胸", "烤鸡", "炸鸡", "白切鸡"]
@@ -50,8 +50,26 @@ enum FoodSticker: String, CaseIterable {
         return keywords.contains { text.contains($0) }
     }
 
+    private func matchesEnglish(_ words: [Substring]) -> Bool {
+        switch self {
+        case .tomatoSketch: return false
+        case .bellPepper:
+            return words.contains("bellpepper") || words.contains("bellpeppers")
+                || zip(words, words.dropFirst()).contains { $0 == "bell" && ($1 == "pepper" || $1 == "peppers") }
+        case .peas: return words.contains("pea") || words.contains("peas")
+        case .tomato: return words.contains("tomato") || words.contains("tomatoes")
+        case .radish: return words.contains("radish") || words.contains("radishes")
+        default:
+            let word = rawValue.lowercased()
+            return words.contains { $0 == word || $0 == word + "s" }
+        }
+    }
+
     static func matching(_ foods: [Food]) -> [Self] {
-        allCases.filter { sticker in foods.contains { sticker.matches($0.name) } }
+        let names = foods.map { ($0.name, $0.name.lowercased().split(whereSeparator: { !$0.isLetter })) }
+        return allCases.filter { sticker in
+            names.contains { name, words in sticker.matches(name) || sticker.matchesEnglish(words) }
+        }
     }
 }
 
@@ -62,6 +80,7 @@ struct StickerPile {
         let radius, spawn: CGFloat
         var x, y, vx, vy, angle, spin: CGFloat
         var supported = false
+        var entered = false
         var extent: CGFloat { radius * 1.27 }
     }
 
@@ -73,6 +92,7 @@ struct StickerPile {
 
     init(stickers: [FoodSticker], size: CGSize) {
         self.size = size
+        let stickers = stickers.isEmpty ? FoodSticker.artwork : stickers
         // Match the 410-point preview. Keep a large day's pile clear of the home controls.
         let count = FoodSticker.artwork.count
         let density = sqrt(CGFloat(count) / CGFloat(max(stickers.count, count)))
@@ -108,8 +128,11 @@ struct StickerPile {
         for i in bodies.indices where elapsed >= bodies[i].spawn {
             var b = bodies[i]
             if held == i {
-                b.vx = max(-800, min(800, (target.x - b.x) * 20))
-                b.vy = max(-800, min(800, (target.y - b.y) * 20))
+                let x = min(size.width - b.extent, max(b.extent, target.x))
+                let y = min(size.height - b.extent, max(b.extent, target.y))
+                b.vx = max(-1500, min(1500, (x - b.x) * 48))
+                b.vy = max(-1500, min(1500, (y - b.y) * 48))
+                b.spin = b.vx * 0.002
                 b.supported = false
             } else {
                 b.vy += 1650 * dt
@@ -124,6 +147,10 @@ struct StickerPile {
                 b.x = left ? b.extent : size.width - b.extent
                 b.vx = abs(b.vx) * (left ? 0.43 : -0.43)
                 if !b.supported { b.spin += left ? 0.12 : -0.12 }
+            }
+            if b.y >= b.extent { b.entered = true }
+            if b.entered && b.y < b.extent {
+                b.vy = abs(b.vy) * 0.32
             }
             if b.y > size.height - b.extent {
                 b.y = size.height - b.extent
@@ -141,16 +168,17 @@ struct StickerPile {
             for i in bodies.indices where elapsed >= bodies[i].spawn {
                 var a = bodies[i]
                 for j in (i + 1)..<bodies.count where elapsed >= bodies[j].spawn {
-                    Self.collide(&a, &bodies[j])
+                    Self.collide(&a, &bodies[j], heldA: i == held, heldB: j == held)
                 }
                 a.x = max(a.extent, min(size.width - a.extent, a.x))
                 a.y = min(size.height - a.extent, a.y)
+                if a.entered { a.y = max(a.extent, a.y) }
                 bodies[i] = a
             }
         }
     }
 
-    private static func collide(_ a: inout Body, _ b: inout Body) {
+    private static func collide(_ a: inout Body, _ b: inout Body, heldA: Bool, heldB: Bool) {
         let dx = b.x - a.x, dy = b.y - a.y
         let distance = hypot(dx, dy), contact = a.radius + b.radius
         guard distance < contact else { return }
@@ -159,7 +187,8 @@ struct StickerPile {
         if ny > 0.2 && b.supported { a.supported = true; a.spin = 0 }
         if ny < -0.2 && a.supported { b.supported = true; b.spin = 0 }
         let ma = a.radius * a.radius, mb = b.radius * b.radius
-        let shareA = mb / (ma + mb), shareB = 1 - shareA
+        let shareA: CGFloat = heldA ? 0 : heldB ? 1 : mb / (ma + mb)
+        let shareB = 1 - shareA
         let correction = (contact - distance + 0.05) * 0.82
         a.x -= nx * correction * shareA
         a.y -= ny * correction * shareA

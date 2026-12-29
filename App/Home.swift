@@ -1,86 +1,118 @@
 import SwiftUI
 
-enum HomeDestination {
-    case today, calendar
+enum HomeDestination: Equatable {
+    case today, calendar, settings
 
     init?(swipe delta: CGSize) {
         guard abs(delta.width) >= 52, abs(delta.width) > abs(delta.height) * 1.4 else { return nil }
-        self = delta.width < 0 ? .today : .calendar
+        self = delta.width > 0 ? .settings : .calendar
     }
 }
 
 struct Home: View {
-    static let paper = Color(rgb: 0xFFFCF7)
+    static let paper = Color.white
     let today: Date
     @Environment(JournalFlow.self) private var flow
     @Environment(JournalModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var pull: CGFloat = 0
 
     var body: some View {
         let foods = model.meals.on(today).flatMap { model.intake($0).foods }
         let matches = FoodSticker.matching(foods)
-        let stickers = matches.isEmpty ? FoodSticker.artwork : matches
         GeometryReader { proxy in
             let size = proxy.size
-            if size.width > 0 && size.height > 0 {
-                StickerStage(size: size, stickers: stickers, reduceMotion: reduceMotion,
-                             showHints: flow.showsHomeHints, open: open)
-                    .id(size.width).id(size.height).id(stickers).id(reduceMotion)
+            let scale = min(size.width / 410, size.height / 800, 1.25)
+            if scale > 0 {
+                ZStack {
+                    // Only touches starting on this layer can navigate. Stickers own their entire drag.
+                    controls(size: size, scale: scale, top: max(proxy.safeAreaInsets.top, 55 * scale))
+                    Stickers(size: size, scale: scale, matches: matches, reduceMotion: reduceMotion)
+                        .id(size.width).id(size.height).id(matches).id(reduceMotion)
+                }.clipped()
             }
         }
+        .ignoresSafeArea(.container)
         .background(Self.paper.ignoresSafeArea())
-        .background {
-            Group {
-                Button("今日记录") { open(.today) }.keyboardShortcut(.leftArrow, modifiers: [])
-                Button("过往日历") { open(.calendar) }.keyboardShortcut(.rightArrow, modifiers: [])
-            }.opacity(0).allowsHitTesting(false).accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(matches.isEmpty ? "食物贴纸" : "今天记录了" + foods.map(\.name).joined(separator: "、"))
-        .accessibilityHint("轻点两下打开今日记录，或使用操作菜单查看过往日历。")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { open(.today) }
-        .accessibilityAction(named: "今日记录") { open(.today) }
-        .accessibilityAction(named: "过往日历") { open(.calendar) }
     }
 
-    private func open(_ destination: HomeDestination, swiped: Bool = false) {
-        guard flow.path.isEmpty else { return }
-        flow.openFromHome(destination, model: model, swiped: swiped)
+    private func controls(size: CGSize, scale: CGFloat, top: CGFloat) -> some View {
+        let expanded = abs(pull) > 18
+        return ZStack {
+            Self.paper
+            Text("TasteTrace").tasteFont(29 * scale, .bold).foregroundStyle(Palette.green)
+                .position(x: expanded ? size.width / 2 : 112 * scale,
+                          y: expanded ? size.height * 0.298 : top + 26 * scale)
+                .accessibilityAddTraits(.isHeader)
+            Button { open(.today) } label: {
+                Text(tr("今日饮食", "Today’s meals")).tasteFont((AppLanguage.current == .english ? 24 : 29) * scale, .bold)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                    .frame(width: (expanded ? 202 : 213) * scale, height: max(54, (expanded ? 78 : 81) * scale))
+                    .foregroundStyle(.white)
+                    .background(Palette.green, in: RoundedRectangle(cornerRadius: (expanded ? 30 : 20) * scale))
+                    .contentShape(Rectangle())
+            }
+            .keyboardShortcut(.return, modifiers: [])
+            .accessibilityHint(tr("向右滑动打开设置，向左滑动打开历史记录", "Swipe right for settings or left for history."))
+            .position(x: size.width / 2, y: size.height * 0.399)
+            edgeCard(.settings, scale: scale, size: size, top: top)
+            edgeCard(.calendar, scale: scale, size: size, top: top)
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 12)
+            .updating($pull) { drag, state, _ in
+                let delta = drag.translation
+                state = abs(delta.width) > abs(delta.height) * 1.4 ? delta.width : 0
+            }
+            .onEnded { drag in
+                if let destination = HomeDestination(swipe: drag.translation) { open(destination) }
+            })
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: expanded)
+    }
+
+    private func edgeCard(_ destination: HomeDestination, scale: CGFloat, size: CGSize, top: CGFloat) -> some View {
+        let left = destination == .settings
+        let title = left ? tr("设置", "Settings") : tr("历史记录", "History")
+        let distance = left ? pull : -pull
+        let shown = distance > 18
+        let width = max(58, (shown ? (left ? 132 : 174) : 63) * scale)
+        let height = max(78, 84 * scale)
+        let corner: UnitPoint = left ? .topTrailing : .topLeading
+        return Button { open(destination) } label: {
+            HStack(spacing: 5) {
+                if !left && !shown { Image(systemName: "chevron.compact.left").font(.system(size: 15)) }
+                Image(systemName: left ? "gearshape" : "calendar.badge.clock")
+                if shown { Text(title).lineLimit(1).minimumScaleFactor(0.7) }
+                if left && !shown { Image(systemName: "chevron.compact.right").font(.system(size: 15)) }
+            }
+            .font(.system(size: (shown ? 23 : 20) * scale, weight: .semibold))
+            .foregroundStyle(Color(rgb: left ? 0x606C62 : 0x746B3F))
+            .frame(width: width, height: height)
+            .background(alignment: left ? .topTrailing : .topLeading) {
+                RoundedRectangle(cornerRadius: 24 * scale)
+                    .fill(Color(rgb: left ? 0xEFF3EE : 0xFAF7EF))
+                    .frame(width: 310 * scale, height: size.height)
+                    .shadow(color: .black.opacity(0.09), radius: 6, y: 5)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+        }
+        .keyboardShortcut(left ? .leftArrow : .rightArrow, modifiers: [])
+        .accessibilityLabel(title)
+        .rotationEffect(.degrees(left ? 18 : -18), anchor: corner)
+        .position(x: left ? width / 2 + 7 : size.width - width / 2 - 7,
+                  y: top + (shown ? 40 : 128) * scale)
+        .opacity(distance < -18 ? 0 : 1)
+    }
+
+    private func open(_ destination: HomeDestination) {
+        flow.openFromHome(destination, model: model)
     }
 }
 
-private struct HomeEmblem: View {
-    static let centerY: CGFloat = 0.28
-
-    private static let image: CGImage? = {
-        guard let url = Bundle.tasteResources.url(forResource: "TasteTrace", withExtension: "png"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return try? FoodPhoto.decode(data, limit: 320)
-    }()
-
-    let size: CGSize
-
-    var body: some View {
-        if let image = Self.image {
-            let side = min(96, size.width * 0.21, size.height * 0.124)
-            Image(decorative: image, scale: 3)
-                .resizable()
-                .frame(width: side, height: side)
-                .clipShape(RoundedRectangle(cornerRadius: side * 0.225, style: .continuous))
-                .padding(side * 0.05)
-                .background(.white, in: RoundedRectangle(cornerRadius: side * 0.27, style: .continuous))
-                .shadow(color: Color(rgb: 0x693E22).opacity(0.12), radius: 7, y: 4)
-                .rotationEffect(.degrees(-6))
-                .position(x: size.width / 2, y: size.height * Self.centerY)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-private struct StickerStage: View {
-    private static let images: [FoodSticker: CGImage] = Dictionary(uniqueKeysWithValues:
+private struct Stickers: View {
+    private static let images = Dictionary(uniqueKeysWithValues:
         FoodSticker.allCases.compactMap { sticker -> (FoodSticker, CGImage)? in
             guard let url = Bundle.tasteResources.url(forResource: sticker.rawValue, withExtension: "png"),
                   let data = try? Data(contentsOf: url), let image = try? FoodPhoto.decode(data, limit: 512)
@@ -89,136 +121,68 @@ private struct StickerStage: View {
         }
     )
 
-    private enum Touch {
-        case swipe
-        case sticker(Int, CGPoint)
+    private struct Grab {
+        let index: Int
+        let origin: CGPoint
+        var target: CGPoint
     }
 
     let scale: CGFloat
     let reduceMotion: Bool
-    let showHints: Bool
-    let open: (HomeDestination, Bool) -> Void
-    @ViewState private var revealCount = 0
-    @ViewState private var temporarilyVisible = false
     @ViewState private var pile: StickerPile
-    @GestureState private var touch: Touch?
+    @GestureState private var grab: Grab?
 
-    init(size: CGSize, stickers: [FoodSticker], reduceMotion: Bool,
-         showHints: Bool, open: @escaping (HomeDestination, Bool) -> Void) {
-        self.showHints = showHints
+    init(size: CGSize, scale: CGFloat, matches: [FoodSticker], reduceMotion: Bool) {
+        // Leave room for the central meals button above the twelve larger drawings.
+        let stickerScale = min(scale, size.height / 960)
+        self.scale = stickerScale
         self.reduceMotion = reduceMotion
-        self.open = open
-        let scale = min(size.width / 410, size.height / 770)
-        self.scale = scale
-        let bounds = CGSize(width: size.width / scale, height: size.height / scale)
-        var initial = StickerPile(stickers: stickers, size: bounds)
+        let bounds = CGSize(width: size.width / stickerScale, height: (size.height - 35 * scale) / stickerScale)
+        var initial = StickerPile(stickers: matches, size: bounds)
         if reduceMotion { initial.advance(by: 10) }
         _pile = State(initialValue: initial)
     }
 
-    private var grabbed: Bool {
-        if case .sticker = touch { return true }
-        return false
-    }
-
-    private var hintsVisible: Bool {
-        let landed = reduceMotion || pile.elapsed >= 2.1
-        return !grabbed && (temporarilyVisible || (showHints && landed))
-    }
-
-    private func hint(_ title: String, _ destination: HomeDestination) -> some View {
-        let left = destination == .calendar
-        let radius: CGFloat = 20
-        return Button { open(destination, false) } label: {
-            Text(title).tasteFont(13, .medium).tracking(1)
-                .foregroundStyle(Color(rgb: 0x49654F))
-                .padding(.horizontal, 14).padding(.vertical, 6)
-                .padding(left ? .trailing : .leading, 4)
-                .frame(minWidth: 62, minHeight: 32)
-                .background(Color(rgb: 0xEAF0E7), in: UnevenRoundedRectangle(
-                    topLeadingRadius: left ? 0 : radius, bottomLeadingRadius: left ? 0 : radius,
-                    bottomTrailingRadius: left ? radius : 0, topTrailingRadius: left ? radius : 0))
-                .frame(minHeight: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-
     var body: some View {
         ZStack {
-            Home.paper
-            HomeEmblem(size: CGSize(width: pile.size.width * scale, height: pile.size.height * scale))
-            ForEach(pile.bodies, id: \.sticker) { body in
+            ForEach(pile.bodies.indices, id: \.self) { index in
+                let body = pile.bodies[index]
                 if pile.elapsed >= body.spawn, let image = Self.images[body.sticker] {
-                    let width = body.extent * 2 * scale
+                    let side = body.extent * 2 * scale
                     Image(decorative: image, scale: 3).resizable().scaledToFit()
-                        .frame(width: width, height: width).rotationEffect(.radians(body.angle))
+                        .frame(width: side, height: side)
+                        .rotationEffect(.radians(body.angle))
+                        .contentShape(Circle().inset(by: -6))
+                        .gesture(drag(index))
                         .position(x: body.x * scale, y: body.y * scale)
-                        .allowsHitTesting(false)
+                        .zIndex(grab?.index == index ? 1 : 0)
                 }
             }
         }
-        .clipped().contentShape(Rectangle())
-        .onTapGesture { location in
-            guard pile.hit(point(location)) == nil else { return }
-            revealCount += 1
-        }
-        .task(id: revealCount) {
-            guard revealCount > 0 else { return }
-            temporarilyVisible = true
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            temporarilyVisible = false
-        }
-        .overlay {
-            let width = pile.size.width * scale, height = pile.size.height * scale
-            HStack(spacing: 0) {
-                hint("日历", .calendar)
-                Spacer()
-                hint("今日", .today)
-            }
-            .position(x: width / 2, y: height * HomeEmblem.centerY)
-            .opacity(hintsVisible ? 1 : 0)
-            .allowsHitTesting(hintsVisible)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: hintsVisible)
-        }
-        .simultaneousGesture(DragGesture(minimumDistance: 6).updating($touch) { value, state, _ in
-            if state == nil {
-                // Horizontal swipes work even if the user's finger lands on a sticker.
-                let delta = value.translation
-                if !reduceMotion, abs(delta.height) > abs(delta.width),
-                   let index = pile.hit(point(value.startLocation)) {
-                    state = .sticker(index, point(value.location))
-                } else {
-                    state = .swipe
-                }
-            } else if case let .sticker(index, _) = state {
-                state = .sticker(index, point(value.location))
-            }
-        }.onEnded { value in
-            guard !grabbed, let destination = HomeDestination(swipe: value.translation) else { return }
-            open(destination, true)
-        })
-        .task(id: grabbed) {
-            guard !reduceMotion else { return }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHidden(true)
+        .task(id: grab?.index) {
+            // Restart on pickup and release. Stop ticking once the pile has settled.
+            let end = pile.elapsed + (reduceMotion ? 1.5 : 4)
             var previous = ProcessInfo.processInfo.systemUptime
-            let end = pile.elapsed + 4
-            while !Task.isCancelled {
+            while !Task.isCancelled && (grab != nil || pile.elapsed < end) {
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                 let now = ProcessInfo.processInfo.systemUptime
-                let dt = min(0.05, now - previous)
+                pile.advance(by: min(0.05, now - previous), held: grab?.index, target: grab?.target ?? .zero)
                 previous = now
-                var next = pile
-                if case let .sticker(index, target) = touch {
-                    next.advance(by: dt, held: index, target: target)
-                } else {
-                    next.advance(by: dt)
-                }
-                pile = next
-                if !grabbed && next.elapsed >= end { return }
             }
         }
     }
 
-    private func point(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: p.x / scale, y: p.y / scale)
+    private func drag(_ index: Int) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($grab) { drag, state, _ in
+                let body = pile.bodies[index]
+                let origin = state?.origin ?? CGPoint(x: body.x, y: body.y)
+                let target = CGPoint(x: origin.x + drag.translation.width / scale,
+                                     y: origin.y + drag.translation.height / scale)
+                state = Grab(index: index, origin: origin, target: target)
+            }
     }
 }
 

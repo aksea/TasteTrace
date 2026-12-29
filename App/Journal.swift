@@ -35,6 +35,10 @@ struct LocalJournal: Journal {
         Self(folder: URL.applicationSupportDirectory.appending(path: "TasteTrace/Meals", directoryHint: .isDirectory))
     }
 
+    var demo: Self {
+        Self(folder: folder.appending(path: "Demo", directoryHint: .isDirectory))
+    }
+
     func prepare() throws {
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
     }

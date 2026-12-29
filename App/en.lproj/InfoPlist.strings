@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "TasteTrace connects to your ring and uses its motion data to detect meals on this device.";
+"NSLocalNetworkUsageDescription" = "Send a meal photo to the OpenPlate server you configured on your local network.";

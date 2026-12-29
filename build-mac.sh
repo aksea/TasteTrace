@@ -9,7 +9,7 @@ case "${1:-}" in
     --preview)
         target=TasteTrace-Mobile
         identifier=local.TasteTrace.MobilePreview.dev
-        sources+=(-D PHONE_PREVIEW Preview/*.swift Tests/PhotoFixtures.swift)
+        sources+=(-D PHONE_PREVIEW Preview/*.swift)
         ;;
     "") ;;
     *) echo "Usage: ./build-mac.sh [--preview]" >&2; exit 2 ;;
@@ -21,9 +21,8 @@ app="$stage/$target.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 swiftc -swift-version 6 -parse-as-library -O -module-name TasteTrace "${sources[@]}" -o "$app/MacOS/$target"
 cp App/Stickers/*.png Assets.xcassets/AppIcon.appiconset/TasteTrace.png "$app/Resources/"
-if [ "$target" = TasteTrace-Mobile ]; then
-    cp Tests/Samples/*.jpg "$app/Resources/"
-fi
+cp App/Samples/*.jpg "$app/Resources/"
+cp -R App/*.lproj App/Models "$app/Resources/"
 # The standalone Command Line Tools can use the precompiled fallback.
 cp Design/AppIcon.icns "$app/Resources/"
 if xcrun --find actool >/dev/null 2>&1; then
@@ -48,6 +47,8 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>NSLocalNetworkUsageDescription</key><string>用于将你选择的餐图发送到你配置的局域网 OpenPlate 服务。</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>用于连接你的戒指，读取运动数据并在本机识别进食动作。</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
